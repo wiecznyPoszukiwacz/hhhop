@@ -12,9 +12,11 @@ w języku docelowym dostarcza człowiek lub AI na jej podstawie.
 
 ## Struktura repozytorium
 
-- `first.hhhop` — robocza specyfikacja języka: dokument pokazujący składnię
-  i dostępne sekcje na przykładach. Plik `#HumanOnly` — edytowany wyłącznie
-  przez właściciela projektu.
+- `first.hhhop` — robocza specyfikacja języka (v0, kamień węgielny): dokument
+  pokazujący składnię i dostępne sekcje na przykładach. Plik `#HumanOnly` —
+  edytowany wyłącznie przez właściciela projektu.
+- `spec/` — zredagowana specyfikacja języka: `hhhop-spec-v1.md` (źródło)
+  i `hhhop-spec-v1.html` (wersja do czytania w przeglądarce).
 - `lab/` — specyfikacje innych projektów spisane w hhhop; służą do testowania
   kompletności języka na realnym kodzie (co się nie dało zapisać → kandydat
   na nową konstrukcję).

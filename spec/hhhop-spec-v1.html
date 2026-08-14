@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hhhop Specification v1</title>
+<style>
+:root {
+	--bg: #fdfcfa; --fg: #24292e; --muted: #6a737d;
+	--accent: #0b6e4f; --accent-soft: #e6f2ee;
+	--border: #e1e4e8; --code-bg: #f4f5f7; --code-fg: #1b1f23;
+	--invalid-border: #c0392b; --invalid-bg: #fdf0ee;
+	--note-border: #b58900; --note-bg: #fdf6e3;
+	--table-head: #f0f1f3; --link: #0b6e4f;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #14181c; --fg: #d8dee4; --muted: #8b949e;
+		--accent: #4fc08d; --accent-soft: #1b2a24;
+		--border: #2d333b; --code-bg: #1d232a; --code-fg: #d8dee4;
+		--invalid-border: #e06c5f; --invalid-bg: #2a1c1a;
+		--note-border: #d5a021; --note-bg: #262114;
+		--table-head: #1d232a; --link: #4fc08d;
+	}
+}
+* { box-sizing: border-box; }
+body {
+	margin: 0; background: var(--bg); color: var(--fg);
+	font: 16px/1.65 Georgia, "Times New Roman", serif;
+}
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.layout { display: grid; grid-template-columns: 1fr; max-width: 1200px; margin: 0 auto; }
+@media (min-width: 1100px) { .layout { grid-template-columns: 260px minmax(0,1fr); gap: 2rem; } }
+nav {
+	padding: 2rem 1.25rem; font-family: system-ui, sans-serif; font-size: .85rem;
+	border-bottom: 1px solid var(--border);
+}
+@media (min-width: 1100px) {
+	nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-bottom: none; border-right: 1px solid var(--border); }
+}
+nav h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 .75rem; }
+nav ol { margin: 0; padding-left: 1.4em; }
+nav li { margin: .3em 0; }
+main { padding: 2.5rem 1.5rem 5rem; max-width: 46rem; }
+h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 .3rem; }
+.subtitle { color: var(--muted); font-style: italic; margin-bottom: 2rem; }
+h2 {
+	font-family: system-ui, sans-serif; font-size: 1.35rem; margin: 3rem 0 1rem;
+	padding-top: 1rem; border-top: 2px solid var(--accent);
+}
+h2 .no { color: var(--accent); margin-right: .5rem; }
+h3 { font-family: system-ui, sans-serif; font-size: 1.05rem; margin: 2rem 0 .75rem; }
+p { margin: .8rem 0; }
+pre {
+	background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--border);
+	border-radius: 8px; padding: .9rem 1.1rem; overflow-x: auto;
+	font: .84rem/1.55 ui-monospace, "Cascadia Code", Consolas, monospace;
+	tab-size: 4;
+}
+code {
+	background: var(--code-bg); border-radius: 4px; padding: .1em .35em;
+	font: .84em ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+pre code { background: none; padding: 0; }
+table {
+	border-collapse: collapse; width: 100%; margin: 1rem 0;
+	font-family: system-ui, sans-serif; font-size: .88rem;
+}
+th, td { border: 1px solid var(--border); padding: .45rem .7rem; text-align: left; vertical-align: top; }
+th { background: var(--table-head); }
+td code, th code { white-space: nowrap; }
+.callout { border-left: 4px solid; border-radius: 0 8px 8px 0; padding: .75rem 1.1rem; margin: 1.2rem 0; }
+.callout p:first-child { margin-top: 0; }
+.callout p:last-child { margin-bottom: 0; }
+.invalid { border-color: var(--invalid-border); background: var(--invalid-bg); }
+.invalid .tag { color: var(--invalid-border); }
+.note { border-color: var(--note-border); background: var(--note-bg); }
+.note .tag { color: var(--note-border); }
+.tag { font-family: system-ui, sans-serif; font-weight: 700; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
+ul, ol { padding-left: 1.6em; }
+li { margin: .35em 0; }
+hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+.kbd { font-family: system-ui, sans-serif; font-size: .85em; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+<h2>Contents</h2>
+<ol>
+<li><a href="#principles">Design principles</a></li>
+<li><a href="#files">Documents and files</a></li>
+<li><a href="#lexical">Lexical conventions</a></li>
+<li><a href="#reflang">The reference language</a></li>
+<li><a href="#types">Types</a></li>
+<li><a href="#errors">Errors</a></li>
+<li><a href="#messaging">Messaging</a></li>
+<li><a href="#components">Components</a></li>
+<li><a href="#properties">Properties</a></li>
+<li><a href="#lifecycle">Lifecycle members</a></li>
+<li><a href="#ops">Operations and functions</a></li>
+<li><a href="#sections">Contract sections</a></li>
+<li><a href="#steps">The steps vocabulary</a></li>
+<li><a href="#deferred">Asynchrony: deferred</a></li>
+<li><a href="#inheritance">Inheritance, interfaces</a></li>
+<li><a href="#states">State machines</a></li>
+<li><a href="#listeners">Event listeners</a></li>
+<li><a href="#diagnostics">Diagnostics summary</a></li>
+<li><a href="#future">Reserved for future</a></li>
+</ol>
+<h2 style="margin-top:1.2rem">Appendices</h2>
+<ol type="A">
+<li><a href="#appendix-a">Complete example</a></li>
+<li><a href="#appendix-b">Editorial notes</a></li>
+</ol>
+</nav>
+<main>
+
+<h1>hhhop Language Specification</h1>
+<p class="subtitle">Version 1 · edited from the working draft <code>first.hhhop</code> (v0, the cornerstone document)</p>
+
+<p>hhhop is a contract specification language for software. A specification written in
+hhhop describes <em>what</em> a system promises — types, operations, events, state machines,
+and the contracts between them — while the implementation in a target programming
+language is produced from the spec by a human or an AI.</p>
+
+<h2 id="principles"><span class="no">1</span>Design principles</h2>
+<p>hhhop is designed around an asymmetric pair of roles:</p>
+<ul>
+<li><strong>The author is always a human.</strong> Syntax must be fast to write and forgiving:
+little ceremony, short words, optional decorations. Nothing should force the author
+to “write for the parser”.</li>
+<li><strong>The reader is a human or an AI.</strong> Conventions deliberately coincide with
+notations massively present in model training corpora and in programmers’ habits:
+TypeScript type syntax, design-by-contract vocabulary, classic OOP keywords.
+A reader who knows TypeScript should read hhhop “for free”. Original inventions are
+limited to areas where no established notation exists (prose markers, labels,
+<code>TBD</code>, contract sections).</li>
+</ul>
+<p>A consequence used throughout this document: <strong>where TypeScript has a settled
+notation, hhhop takes it verbatim</strong> (<code>|</code> unions, <code>?</code> optionality,
+<code>Map&lt;K, V&gt;</code>, <code>static</code>, <code>constructor</code>,
+<code>extends</code>/<code>implements</code>/<code>satisfies</code>).</p>
+
+<h2 id="files"><span class="no">2</span>Documents and files</h2>
+<p>All <code>.hhhop</code> files in a directory <strong>and its subdirectories</strong> are read together and
+treated as a single specification. No import statements are needed or currently supported.</p>
+<ul>
+<li>The keyword <code>import</code> is <strong>reserved</strong> for a future version; do not use it as an identifier.</li>
+<li>This whole-directory model is provisional and may change.</li>
+</ul>
+
+<h2 id="lexical"><span class="no">3</span>Lexical conventions</h2>
+<h3>3.1 Blocks and indentation</h3>
+<p>Structure is expressed by indentation. A declaration owns the more-indented lines that follow it.</p>
+<h3>3.2 Comments</h3>
+<p><code>//</code> starts a comment that runs to the end of the line.</p>
+<h3>3.3 Prose: <code>~</code></h3>
+<p>A line of free prose inside a specification is marked with a leading tilde:</p>
+<pre><code>guarantees:
+	~ if returns true, item id is valid and item with that id exists in catalog</code></pre>
+<p>The tilde is <strong>optional</strong> when the linter has no doubt the line is prose. Prose may
+also appear inline where a condition is expected (<a href="#steps">§13</a>).</p>
+<h3>3.4 Reference-language fragments: fences</h3>
+<p>A fragment enclosed in triple backticks is a snippet in the reference language (<a href="#reflang">§4</a>):</p>
+<pre><code>steps:
+	~ check if item with itemId exists in catalog
+	```id.startsWith('foo')```</code></pre>
+<p>Changing the fence language per-fragment is out of scope for v1 (<a href="#future">§19</a>).</p>
+<h3>3.5 Labels: <code>#Name</code></h3>
+<p><code>#Name</code> attaches a label to a line — typically to a requirement or an invariant,
+so it can be referenced elsewhere:</p>
+<pre><code>requires:
+	#ItemExists item.id exists in catalog</code></pre>
+<p>A label may appear anywhere in the line, including mid-text.</p>
+<h3>3.6 The <code>TBD</code> placeholder</h3>
+<p><code>TBD</code> is a formal placeholder for a detail that is <em>not yet specified</em>. Tooling
+must not report it as an error: it marks intentional, visible incompleteness rather
+than a mistake. <code>TBD</code> is positional — placed where a return type would go it means
+“return type unknown”, not “this whole operation is unspecified”:</p>
+<pre><code>op remove(item Item) -&gt; TBD</code></pre>
+
+<h2 id="reflang"><span class="no">4</span>The reference language</h2>
+<pre><code>reference lang TypeScript</code></pre>
+<p>The <code>reference lang</code> directive (default when omitted: <strong>TypeScript</strong>) selects the
+vocabulary of types and type notation used by the specification. With the default in
+effect, all TypeScript types are available: <code>Map&lt;K, V&gt;</code>, <code>Array&lt;T&gt;</code>,
+<code>Record&lt;K, V&gt;</code>, literal types such as <code>true</code>, and so on.</p>
+<p><code>reference lang</code> also selects the default language of fence fragments (§3.4).</p>
+<p><strong>Common types.</strong> Regardless of the reference language, the following are always valid:
+<code>integer</code>, <code>float</code>, <code>string</code>, <code>Array&lt;T&gt;</code>, <code>T[]</code>,
+<code>fn() -&gt; void</code> (function types, written with <code>-&gt;</code>).</p>
+
+<h2 id="types"><span class="no">5</span>Types</h2>
+<h3>5.1 Constrained types: <code>type</code></h3>
+<p><code>type</code> declares a named type as a base type plus constraint lines:</p>
+<pre><code>type ItemId string
+	maxLen 10
+	minLen 5
+	startsWith ITM
+	regexp /[a-f0-9]+$/
+
+type ItemAmount integer
+	min 1
+	max 999</code></pre>
+<p>Available constraints include <code>minLen</code>, <code>maxLen</code>, <code>startsWith</code>,
+<code>regexp</code> for strings and <code>min</code>, <code>max</code> for numbers. A <code>regexp</code>
+constraint applies to the <strong>whole</strong> value; the <code>ItemId</code> example splits its
+rules across several lines purely for illustration.</p>
+<h3>5.2 Union types</h3>
+<p>The type system supports unions with <code>|</code> anywhere a type name may be used:</p>
+<pre><code>type Identifier integer | string</code></pre>
+<h3>5.3 Enumerations: <code>enum</code></h3>
+<p>An <code>enum</code> declares its base type and a closed set of named members.</p>
+<p><strong>Multi-line form.</strong> For string enums the rule is: <em>the first word is the member
+name, everything after it is the value</em> — multi-word values need no quotes:</p>
+<pre><code>enum Status string
+	ready gotowe
+	waiting oczekuje na uruchomienie
+	ongoing trwa</code></pre>
+<p><strong>Shorthand</strong> when the value equals the name:</p>
+<pre><code>enum Month string
+	jan
+	feb
+	mar
+	apr</code></pre>
+<p><strong>Single-line form.</strong> Members are comma-separated <code>name = value</code> pairs; string
+values <strong>require</strong> quotes (<code>'</code> or <code>"</code>) in this form only:</p>
+<pre><code>enum Location string gdynia = 'Gdynia', london = 'London'</code></pre>
+<p><strong>Integer enums</strong> use <code>name = value</code> in either form:</p>
+<pre><code>enum Flag integer
+	read = 1
+	write = 2
+	append = 4
+	delete = 8
+
+enum SecondaryFlag integer allowed = 1, denied = 2, unknown = 4</code></pre>
+<h3>5.4 Structures: <code>struct</code></h3>
+<p><code>struct</code> declares a record of typed fields. A <code>?</code> after the field name marks
+the field optional; an optional field may additionally carry a default value:</p>
+<pre><code>struct Item
+	id ItemId
+	amount ItemAmount
+	wrapAsGift? bool
+	addDecorativeRibbon? bool = false</code></pre>
+<p>Optionality is abstract — “the value may be absent”. How an implementation renders it
+(<code>undefined</code>, <code>null</code>, <code>Option</code>, <code>Maybe</code>) is the target
+language’s business.</p>
+<h3>5.5 Constants: <code>const</code></h3>
+<pre><code>const MAX_AMOUNT integer = 100</code></pre>
+<h3>5.6 The parameter dictionary: <code>param</code></h3>
+<p><code>param</code> declares a module-level dictionary entry binding a parameter name to a type.
+Operations may then use the bare name and omit the type, which also keeps parameter
+naming consistent across the spec:</p>
+<pre><code>param itemAmount ItemAmount
+param itemId ItemId
+
+	fn checkIfInCart(itemId) -&gt; bool    // type inferred from the param dictionary</code></pre>
+
+<h2 id="errors"><span class="no">6</span>Errors</h2>
+<h3>6.1 Declaration: <code>error</code></h3>
+<p>Every error that can be returned in a <code>Result&lt;T, E&gt;</code> <strong>and</strong> every exception
+that can be thrown must be declared with <code>error</code>. The body is either a prose
+description or a list of payload fields:</p>
+<pre><code>error TooMuch
+	~ raised when a cart line would exceed the ItemAmount maximum
+
+error ParseError
+	line integer
+	column integer</code></pre>
+<p>There is a single catalog of errors: the same declaration may be thrown in one
+operation and returned as the <code>E</code> of a <code>Result</code> in another. Which mechanism
+an operation uses is part of <em>that operation’s</em> contract, visible in its signature
+and sections (§6.2, §6.3).</p>
+<h3>6.2 Thrown exceptions: <code>throws:</code> and <code>throw</code></h3>
+<p>An operation that may throw lists the errors in a <code>throws:</code> section. Inside
+<code>steps</code>, the phrase <code>throw X</code> marks the point where the exception must be
+raised; <code>X</code> must appear in <code>throws:</code>:</p>
+<pre><code>	op add(item object) -&gt; bool
+		throws: TooMuch
+		steps:
+			if increased amount &gt; 999 -&gt; throw TooMuch</code></pre>
+<h3>6.3 Returned errors: <code>Result&lt;T, E&gt;</code></h3>
+<p><code>Result&lt;T, E&gt;</code> is first-class: value type first, error type second, unions
+allowed in the error position:</p>
+<pre><code>	fn tryToStore() -&gt; Result&lt;bool, WriteError | InnyError&gt;
+		throws: ConnectionError
+		should:
+			return result with error on failure
+			throw ConnectionError when can't connect to cart db</code></pre>
+<p>An operation may combine both mechanisms, as above: transport-level failures thrown,
+domain-level failures returned.</p>
+<h3>6.4 Handling callee errors: <code>on</code></h3>
+<p>When a called function declares thrown exceptions or returned errors, the caller may
+(or must, where the contract demands it) describe per-error handling with <code>on</code>:</p>
+<pre><code>		steps:
+			call .tryToStore()
+				on WriteError -&gt; log to console
+				on InnyError -&gt; log to console
+				on ConnectionError -&gt; return err DodatkowyBlad
+				on error -&gt; TBD</code></pre>
+<p><code>on error</code> is the catch-all. <code>return err X</code> means “return a Result carrying error X”.</p>
+
+<h2 id="messaging"><span class="no">7</span>Messaging: bus, channel, event</h2>
+<p>Three declarations describe event-driven communication, from infrastructure to payload:</p>
+<pre><code>bus RabbitInstance1
+
+channel orderEvents EventEnvelope over RabbitInstance1
+
+event AddedToCart Item via orderEvents
+event ScreenClear void via orderEvents</code></pre>
+<ul>
+<li><strong><code>bus</code></strong> names a concrete broker instance — a RabbitMQ server, a Valkey
+instance, or even an in-process event emitter.</li>
+<li><strong><code>channel &lt;name&gt; &lt;EnvelopeType&gt; over &lt;bus&gt;</code></strong> is the equivalent
+of a queue or exchange within one bus. Its type describes the envelope that listeners
+receive (<a href="#listeners">§17</a>).</li>
+<li><strong><code>event &lt;Name&gt; &lt;PayloadType&gt; via &lt;channel&gt;</code></strong> declares an event,
+its payload type, and the channel it travels on.</li>
+</ul>
+<p>Emitting and listening are described in §12.7 and §17. Tooling should report which
+channels each component needs access to.</p>
+
+<h2 id="components"><span class="no">8</span>Components</h2>
+<p>A component declaration opens with a kind keyword and a name:</p>
+<pre><code>class ShoppingCart</code></pre>
+<p><code>class</code> may be replaced by another kind when the contract does not concern a class
+as a literal code artifact:</p>
+<table>
+<tr><th>Kind</th><th>Meaning</th></tr>
+<tr><td><code>class</code></td><td>a class in the target language</td></tr>
+<tr><td><code>api</code></td><td>a remotely callable surface (crosses environment boundaries)</td></tr>
+<tr><td><code>component</code></td><td>a technically unspecified part of the system</td></tr>
+<tr><td><code>executable</code></td><td>a binary to run</td></tr>
+</table>
+<p>The catalog of kinds is not yet closed, but it is meant to be <em>defined</em>, not
+arbitrary; the likely criterion for adding a kind is its invocation model.</p>
+<h3 id="api-restrictions">8.1 Restrictions on <code>api</code></h3>
+<p>Operations exposed on an <code>api</code> cross the boundary between environments, which
+imposes hard restrictions:</p>
+<ul>
+<li><strong>Primitive parameter and return types only.</strong> A native object cannot cross the
+boundary; values are serialized (e.g. to JSON). Banning complex types forces the
+implementor to convert — and therefore validate — incoming data (see <code>convert</code> in §13).</li>
+<li><strong>No <code>throw</code> / <code>throws:</code>.</strong> An exception cannot travel across a runtime boundary.</li>
+<li><strong>No <code>static</code>.</strong></li>
+<li><strong>No <code>deferred</code>.</strong> A promise (or its equivalent) does not survive the
+environment boundary; asynchrony of the transport is not part of the operation’s contract (§14).</li>
+</ul>
+<h3>8.2 Dependencies: <code>uses:</code></h3>
+<p>The <code>uses:</code> section lists every component this component depends on. A
+<code>call dependency.method()</code> may not appear unless <code>dependency</code> is listed in
+<code>uses:</code> — this does not apply to <code>self</code> and <code>super</code>. A component
+with no dependencies may state so explicitly:</p>
+<pre><code>class LimitedCart extends ShoppingCart
+	uses: none</code></pre>
+<p>A missing <code>uses:</code> section is a <strong>warning</strong> in the linter’s strict mode.
+Tooling gets the component dependency graph directly from these sections.</p>
+
+<h2 id="properties"><span class="no">9</span>Properties</h2>
+<p>Three declarators cover component state:</p>
+<pre><code>	state contents Item[]      // private property
+	prop build integer         // public property, read-write by default
+	readonly version integer   // public property, read-only</code></pre>
+<ul>
+<li><strong><code>state</code></strong> — private property: <code>state &lt;name&gt; &lt;Type&gt;</code>.</li>
+<li><strong><code>prop</code></strong> — public property, read-write by default.</li>
+<li><strong><code>readonly</code></strong> — public property that can only be read. A <code>set</code>
+section under a <code>readonly</code> property is an <strong>error</strong>.</li>
+</ul>
+<h3>9.1 Accessors: <code>get()</code> / <code>set(value)</code></h3>
+<p>A <code>prop</code> or <code>readonly</code> may carry optional accessor sections, described
+like operations. <code>get()</code> declares no parameters or return type;
+<code>set(value)</code> names its parameter <code>value</code> and declares neither its type
+nor a return type:</p>
+<pre><code>	prop version integer
+		get()
+			// described like an op
+		set(value)
+			// described like an op</code></pre>
+<div class="callout note"><p><span class="tag">Implementor note</span> — Getters and setters MUST be
+implemented with the target language’s native mechanisms where they exist; otherwise
+follow the project’s convention (e.g. a private <code>_version</code> with
+<code>getVersion</code> / <code>setVersion</code>).</p></div>
+<h3>9.2 Name collisions</h3>
+<p>Member names share one namespace:</p>
+<ul>
+<li>Redeclaring a property name in the same component is an <strong>error</strong>.</li>
+<li>An <code>fn</code>/<code>op</code> may not share a name with a property — <strong>error</strong>.</li>
+<li>Parameter names may not collide with property or method names — <strong>error</strong>.</li>
+</ul>
+<div class="callout invalid"><p><span class="tag">Invalid example</span> — both declarations below are
+errors: <code>build</code> is already declared as a <code>prop</code> in the same class.</p>
+<pre><code>	prop build integer
+	readonly build integer     // ✗ redeclaration of build
+	fn build() -&gt; void         // ✗ method named like a property</code></pre></div>
+
+<h2 id="lifecycle"><span class="no">10</span>Lifecycle members</h2>
+<pre><code>	constructor(param integer)
+	init(param integer)
+	destructor()</code></pre>
+<ul>
+<li><strong><code>constructor(...)</code></strong> — described like an <code>op</code>, but defines no return type.</li>
+<li><strong><code>init(...)</code></strong> — like <code>constructor</code>, but <strong>private</strong>: such an
+object cannot be created with <code>new</code> (the singleton pattern is the typical use).
+Declaring both <code>init</code> and <code>constructor</code> in one class is an <strong>error</strong>.
+Tooling: a class using <code>init</code> instead of a constructor should carry that fact in
+its metadata.</li>
+<li><strong><code>destructor()</code></strong> — defines neither parameters nor a return type. The
+implementor should use the target language’s standard mechanism; if the language offers
+no destructor, consult the project owner. Tooling: a class with a destructor should
+carry that in its metadata — e.g. JavaScript requires declaring such objects with
+<code>using</code> instead of <code>const</code>/<code>let</code>.</li>
+</ul>
+
+<h2 id="ops"><span class="no">11</span>Operations and functions</h2>
+<h3>11.1 Visibility: <code>op</code> vs <code>fn</code></h3>
+<pre><code>	op add(item object) -&gt; bool              // public
+	fn validateItemId(id ItemId) -&gt; bool     // private — cannot be called from outside</code></pre>
+<p><code>op</code> declares a <strong>public</strong> operation; <code>fn</code> declares a
+<strong>private</strong> one. Both share the same header shape —
+<code>name(parameters) -&gt; ReturnType</code> — and the same contract sections (<a href="#sections">§12</a>).</p>
+<h3>11.2 <code>static</code></h3>
+<p>The <code>static</code> modifier before <code>fn</code> or <code>op</code> marks a static method:</p>
+<pre><code>	static fn doSth() -&gt; void</code></pre>
+<p>An <code>op</code> on an <code>api</code> may not be <code>static</code> (§8.1).</p>
+<h3>11.3 Parameter forms</h3>
+<p>A parameter may be written in four ways:</p>
+<pre><code>	fn noop(amount ItemAmount) -&gt; void               // 1. name and type — the classic form
+	fn noop2(itemAmount) -&gt; void                     // 2. name only — type from the param dictionary (§5.6)
+	fn noop3(ItemAmount) -&gt; void                     // 3. type only — positional
+	fn withDefault(amount ItemAmount = 30) -&gt; void   // 4. default value ⇒ optional parameter</code></pre>
+<p>Form 3 (type only) is allowed <strong>only</strong> when parameters are positional and the name
+is never referenced in other sections (<code>steps</code>, <code>requires</code>, …). Form 4
+marks the parameter optional by giving it a default.</p>
+<div class="callout invalid"><p><span class="tag">Invalid example</span> — a default value does not excuse
+the return type; omitting <code>-&gt;</code> and the return type here is an error:</p>
+<pre><code>	fn optionalParam(amount ItemAmount = 30)    // ✗ missing return type</code></pre></div>
+<h3>11.4 Overloading</h3>
+<p><code>fn</code> may be overloaded — <code>op</code> may <strong>not</strong>. Overloaded headers must
+be grouped one directly after another:</p>
+<pre><code>	fn foo() -&gt; bar
+	fn foo(itemAmount) -&gt; baz
+		should: do fn stuff</code></pre>
+<div class="callout invalid"><p><span class="tag">Invalid example</span> — the snippet above is otherwise
+erroneous: the types <code>bar</code> and <code>baz</code> are not declared anywhere, and every
+referenced type must be declared.</p></div>
+
+<h2 id="sections"><span class="no">12</span>Contract sections</h2>
+<p>Sections appear indented under an operation header (or at class level where noted).
+All are optional unless a rule below says otherwise.</p>
+<h3>12.1 <code>requires:</code> — obligations of the caller</h3>
+<p>Conditions the caller must satisfy (typically about parameters or state):</p>
+<pre><code>		requires:
+			#ItemExists item.id exists in catalog</code></pre>
+<p>For state-machine components, <code>requires:</code> accepts the formal phrase
+<code>state is &lt;name&gt;</code> (<a href="#states">§16</a>).</p>
+<h3>12.2 <code>guarantees</code> — obligations of the implementation</h3>
+<p>The contract the caller may rely on:</p>
+<pre><code>		guarantees:
+			~ if returns true, item id is valid and item with that id exists in catalog</code></pre>
+<p><code>guarantees</code> may also carry <strong>named guarantees</strong> — predefined,
+machine-readable properties. When the section holds only the named guarantee and no
+further text, the colon is omitted:</p>
+<pre><code>		guarantees purity          // pure function; no colon — nothing follows
+
+		guarantees idempotency:    // named guarantee plus explanatory text
+			~ no-op if item is not in cart</code></pre>
+<p>Named guarantees in v1: <strong><code>purity</code></strong>, <strong><code>idempotency</code></strong>.</p>
+<h3>12.3 <code>effects:</code> — impact on the environment</h3>
+<p>Describes how the operation changes the state of its environment:</p>
+<pre><code>		effects:
+			~ alters user's cart contents, writes to db</code></pre>
+<p>Interaction with purity:</p>
+<ul>
+<li><code>effects:</code> together with <code>guarantees purity</code> in one operation — <strong>error</strong>.</li>
+<li>An operation with <em>neither</em> <code>effects:</code> nor <code>guarantees purity</code> —
+<strong>diagnostic</strong> (error or warning; severity to be settled, see <a href="#appendix-b">Appendix B</a>).</li>
+</ul>
+<h3>12.4 <code>steps:</code> vs <code>should:</code> — the strict and the loose body</h3>
+<ul>
+<li><strong><code>steps:</code></strong> — mandatory elements of the implementation. Everything listed
+MUST appear in the implementation, <strong>in the order given</strong>. The vocabulary of step
+lines is defined in <a href="#steps">§13</a>.</li>
+<li><strong><code>should:</code></strong> — the loose variant: describes <em>what</em> the operation does
+without prescribing <em>how</em> or in what exact order.</li>
+</ul>
+<h3>12.5 <code>example:</code> — worked examples</h3>
+<p>Inputs and expected results, as prose or literals:</p>
+<pre><code>		example:
+			~ validateItemId('non-existent') -&gt; false</code></pre>
+<h3>12.6 <code>deprecated:</code></h3>
+<p>Marks the item as deprecated and <strong>must</strong> describe the replacement:</p>
+<pre><code>	fn clearScreen() -&gt; void
+		deprecated:
+			~ use your own methods</code></pre>
+<p>Tooling: builds the chain of deprecated usages.</p>
+<h3>12.7 <code>throws:</code>, <code>emits:</code></h3>
+<p>Declared-effect lists tying an operation to the error catalog (§6.2) and the event
+catalog (§7):</p>
+<pre><code>		throws: TooMuch
+		emits: AddedToCart</code></pre>
+<p>Every <code>throw X</code> in the body requires <code>X</code> in <code>throws:</code>; every
+<code>emit E(...)</code> requires <code>E</code> in <code>emits:</code> — in <code>should:</code>
+just as in <code>steps:</code>. Violations are <strong>errors</strong>.</p>
+<h3>12.8 <code>invariants:</code> — class level</h3>
+<p>Conditions that hold between any two <code>op</code> invocations:</p>
+<pre><code>	invariants:
+		~ every item in contents has amount within ItemAmount bounds
+		#NoDuplicates no two items in contents share an id</code></pre>
+<h3>12.9 <code>uses:</code>, <code>listens:</code>, <code>states:</code> — class level</h3>
+<p>Described in §8.2, <a href="#listeners">§17</a>, and <a href="#states">§16</a> respectively.</p>
+
+<h2 id="steps"><span class="no">13</span>The steps vocabulary</h2>
+<p>Lines inside <code>steps:</code> (and, where applicable, <code>should:</code>) use a small
+vocabulary of formal phrases; anything else is prose (with optional <code>~</code>, §3.3).</p>
+<table>
+<tr><th>Phrase</th><th>Meaning</th></tr>
+<tr><td><code>call self.method(args)</code></td><td>invoke a method of this component; <code>self</code> is <code>this</code> of PHP/JS</td></tr>
+<tr><td><code>call .method(args)</code></td><td>same — <code>self</code> is optional, a leading dot suffices</td></tr>
+<tr><td><code>convert x to Type</code></td><td>convert a value from a primitive to a complex type; the implementor must handle casting <strong>and validation</strong></td></tr>
+<tr><td><code>if</code> / <code>else</code></td><td>branching; the condition may be formal or prose (<code>if ~ credentials valid</code>)</td></tr>
+<tr><td><code>if &lt;cond&gt; -&gt; &lt;action&gt;</code></td><td>single-line conditional action</td></tr>
+<tr><td><code>throw X</code></td><td>raise exception <code>X</code> (must be listed in <code>throws:</code>)</td></tr>
+<tr><td><code>emit E(payload)</code></td><td>emit event <code>E</code> with the given payload (must be listed in <code>emits:</code>; payload must match the event’s payload type)</td></tr>
+<tr><td><code>return err X</code></td><td>return a <code>Result</code> carrying error <code>X</code></td></tr>
+<tr><td><code>on X -&gt; &lt;action&gt;</code></td><td>handler for error <code>X</code> of the preceding <code>call</code> (§6.4)</td></tr>
+<tr><td><code>transition to &lt;state&gt;</code></td><td>state-machine transition (<a href="#states">§16</a>)</td></tr>
+<tr><td><code>super(...)</code> / <code>super.method()</code></td><td>parent calls (<a href="#inheritance">§15.2</a>)</td></tr>
+</table>
+<p><strong>Identifier capture in prose.</strong> Inside step lines, words that match a
+<code>state</code>, <code>prop</code>, or <code>param</code> name are treated as references to
+them — <code>contents push</code> refers to the <code>contents</code> property.</p>
+
+<h2 id="deferred"><span class="no">14</span>Asynchrony: <code>deferred</code></h2>
+<p>The keyword <code>deferred</code> before a return type marks the operation as
+asynchronous — “the result arrives later”:</p>
+<pre><code>	fn notifyUser() -&gt; deferred bool
+	fn validateCredentials(login Login, password Password)
+		-&gt; deferred Result&lt;true, InvalidCredentialsError&gt;</code></pre>
+<p><code>deferred</code> is agnostic about mechanism: the implementation maps it to a Promise,
+Future, goroutine-and-channel, or whatever the target language uses. It composes with
+<code>Result</code>.</p>
+<p><strong>Propagation rule.</strong> If <code>steps:</code> or <code>should:</code> contains a
+<code>call</code> to a <code>deferred</code> function, the calling function must itself be
+<code>deferred</code> — <strong>except</strong> an <code>op</code> on an <code>api</code>, which
+cannot be <code>deferred</code> at all: a promise does not survive the environment boundary (§8.1).</p>
+
+<h2 id="inheritance"><span class="no">15</span>Inheritance and interfaces</h2>
+<h3>15.1 The three relations</h3>
+<table>
+<tr><th>Keyword</th><th>Meaning</th></tr>
+<tr><td><code>extends</code></td><td>inherits the implementation and may extend it</td></tr>
+<tr><td><code>implements</code></td><td>inherits the definition, provides its own implementation</td></tr>
+<tr><td><code>satisfies</code></td><td>“accidentally” conforms to an interface</td></tr>
+</table>
+<h3>15.2 Overriding</h3>
+<p>When a class overrides a parent’s operation, the override header <strong>must omit</strong>
+parameters and the return type:</p>
+<pre><code>class LimitedCart extends ShoppingCart
+
+	op add
+		steps:
+			call self.validateLimitedAmount(item.amount)
+			super(...)</code></pre>
+<ul>
+<li><strong><code>super(...)</code></strong> — calls the parent’s version of <em>the method being
+overridden</em> (here: <code>add</code>). The three dots are meaningful: they pass the
+parameters through in declaration order.</li>
+<li><strong><code>super.method()</code></strong> — calls a named parent method. It is an
+<strong>error</strong> unless the current class overrides <code>method</code>; when there is
+no override, write <code>self.method()</code> (or <code>.method()</code>) instead.</li>
+</ul>
+<div class="callout invalid"><p><span class="tag">Invalid example</span> — <code>LimitedCart</code> does not
+override <code>remove</code>, so:</p>
+<pre><code>			super.remove()    // ✗ use self.remove() — remove is not overridden here</code></pre></div>
+<h3>15.3 <code>interface</code></h3>
+<p>An interface is described like a class but may contain only <code>op</code>,
+<code>readonly</code>, and <code>prop</code> members. Its operations may carry a
+<code>should:</code> section but never <code>steps:</code> — an interface constrains
+<em>what</em>, not <em>how</em>:</p>
+<pre><code>interface ItemContainer
+	op add(item object) -&gt; bool
+		should:
+			~ store the item so that contains(item.id) returns true</code></pre>
+
+<h2 id="states"><span class="no">16</span>State machines</h2>
+<p>A <code>states:</code> section defines the component as a state machine. It lists states
+and the permitted transitions in arrow notation; a chain abbreviates several transitions
+in one line. State names may contain spaces:</p>
+<pre><code>class UserStateManager
+	states:
+		anonymous -&gt; logged in
+		logged in -&gt; anonymous
+		// or both lines as one chain:
+		logged in -&gt; anonymous -&gt; logged in</code></pre>
+<p>Two formal phrases connect operations to the machine:</p>
+<ul>
+<li>in <code>requires:</code> — <code>state is &lt;name&gt;</code>: the operation may only be
+invoked in that state;</li>
+<li>in <code>steps:</code> — <code>transition to &lt;name&gt;</code>: the point where the state
+changes. The transition must be permitted by the <code>states:</code> section.</li>
+</ul>
+<pre><code>	op login(login string, password string) -&gt; deferred bool
+		requires:
+			state is anonymous
+		steps:
+			call self.validateCredentials(login, password)
+			if ~ credentials valid
+				transition to logged in</code></pre>
+
+<h2 id="listeners"><span class="no">17</span>Event listeners</h2>
+<p>A component subscribes to a channel with <code>listens:</code> and handles events with
+<code>when</code> members:</p>
+<pre><code>class StorageManager
+	listens: orderEvents
+
+	when AddedToCart(item, event)
+		steps:
+			decrease payload</code></pre>
+<p><code>when</code> resembles an <code>op</code>/<code>fn</code>, but it is invoked by the arrival
+of an event on a listened channel, and its parameter list is fixed by declarations
+elsewhere: the first parameter is the event payload (typed by the <code>event</code>
+declaration), the second is the envelope (typed by the <code>channel</code> declaration).
+A handler may declare only the parameters it uses.</p>
+
+<h2 id="diagnostics"><span class="no">18</span>Diagnostics summary</h2>
+<p>Rules stated throughout this document, collected for tooling authors.</p>
+<h3>Errors</h3>
+<table>
+<tr><th>Rule</th><th>Section</th></tr>
+<tr><td>referenced type, error, or event is not declared</td><td>§5, §6, §7</td></tr>
+<tr><td>redeclared property name; <code>fn</code>/<code>op</code> named like a property; parameter named like a member</td><td>§9.2</td></tr>
+<tr><td><code>set</code> section under <code>readonly</code></td><td>§9</td></tr>
+<tr><td>both <code>init</code> and <code>constructor</code> in one class</td><td>§10</td></tr>
+<tr><td><code>throw X</code> without <code>X</code> in <code>throws:</code>; <code>emit E</code> without <code>E</code> in <code>emits:</code></td><td>§12.7</td></tr>
+<tr><td><code>effects:</code> combined with <code>guarantees purity</code></td><td>§12.3</td></tr>
+<tr><td>overloading an <code>op</code>; overloaded <code>fn</code> headers not grouped</td><td>§11.4</td></tr>
+<tr><td>optional parameter (with default) but missing return type</td><td>§11.3</td></tr>
+<tr><td><code>call dependency.method()</code> with <code>dependency</code> absent from <code>uses:</code></td><td>§8.2</td></tr>
+<tr><td><code>super.method()</code> when <code>method</code> is not overridden in this class</td><td>§15.2</td></tr>
+<tr><td>non-<code>deferred</code> function <code>call</code>s a <code>deferred</code> one (outside <code>api</code> ops)</td><td>§14</td></tr>
+<tr><td><code>api</code> op that is <code>static</code>, <code>deferred</code>, uses complex types, or throws</td><td>§8.1</td></tr>
+<tr><td>override header that repeats parameters or return type</td><td>§15.2</td></tr>
+<tr><td><code>steps:</code> inside an <code>interface</code></td><td>§15.3</td></tr>
+</table>
+<h3>Warnings</h3>
+<table>
+<tr><th>Rule</th><th>Section</th></tr>
+<tr><td>missing <code>uses:</code> section (strict mode)</td><td>§8.2</td></tr>
+<tr><td>operation with neither <code>effects:</code> nor <code>guarantees purity</code> (severity TBD)</td><td>§12.3</td></tr>
+</table>
+<h3>Tooling metadata <span class="kbd">(informative)</span></h3>
+<ul>
+<li>classes with <code>init</code> instead of <code>constructor</code> (§10)</li>
+<li>classes with a <code>destructor</code> — e.g. JS <code>using</code> requirement (§10)</li>
+<li>chains of <code>deprecated</code> usage (§12.6)</li>
+<li>channels each component requires access to (§7)</li>
+<li>the component dependency graph from <code>uses:</code> (§8.2)</li>
+</ul>
+
+<h2 id="future"><span class="no">19</span>Reserved for future versions</h2>
+<p>Explicitly outside v1:</p>
+<ul>
+<li>per-fragment fence language switching (<code>```python</code> …) — today a fence is
+always the reference language;</li>
+<li><code>since</code> / <code>experimental</code> maturity markers (complementing <code>deprecated</code>);</li>
+<li><code>import</code> (§2) — the keyword is reserved.</li>
+</ul>
+
+<hr>
+
+<h2 id="appendix-a">Appendix A: complete example</h2>
+<p>A condensed, self-consistent specification exercising most of the language. All
+referenced types, errors, and events are declared.</p>
+<pre><code>reference lang TypeScript
+
+bus MainBroker
+channel orderEvents Envelope over MainBroker
+event AddedToCart Item via orderEvents
+
+struct Envelope
+	topic string
+
+const MAX_AMOUNT integer = 100
+
+type ItemId string
+	minLen 5
+	maxLen 10
+	startsWith ITM
+
+type ItemAmount integer
+	min 1
+	max 999
+
+struct Item
+	id ItemId
+	amount ItemAmount
+	wrapAsGift? bool = false
+
+param itemId ItemId
+
+error TooMuch
+	~ raised when a cart line would exceed the ItemAmount maximum
+error WriteError
+	~ persistent storage rejected the write
+error ConnectionError
+	~ storage is unreachable
+
+class ShoppingCart
+	uses: none
+
+	state contents Item[]
+	readonly version integer
+
+	invariants:
+		#NoDuplicates no two items in contents share an id
+
+	constructor(capacity integer)
+
+	op add(item object) -&gt; bool
+		throws: TooMuch
+		emits: AddedToCart
+		requires:
+			#ItemExists item.id exists in catalog
+		steps:
+			convert item to Item
+			call .validateItemId(item.id)
+			if contents contains item with id === item.id
+				increase amount in cart
+				if increased amount &gt; MAX_AMOUNT -&gt; throw TooMuch
+			else
+				contents push
+				emit AddedToCart(item)
+			call .tryToStore()
+				on WriteError -&gt; log to console
+				on error -&gt; TBD
+		effects:
+			~ alters user's cart contents, writes to db
+
+	fn validateItemId(itemId) -&gt; bool
+		guarantees purity
+		example:
+			~ validateItemId('non-existent') -&gt; false
+
+	fn tryToStore() -&gt; Result&lt;bool, WriteError&gt;
+		throws: ConnectionError
+		should:
+			return result with error on failure
+			throw ConnectionError when storage is unreachable
+		effects:
+			~ writes to db</code></pre>
+
+<h2 id="appendix-b">Appendix B: editorial notes</h2>
+<p>Faithfulness notes from the v0 → v1 edit, and questions left open on purpose. None of
+these change the language — they mark spots where v0 was silent or undecided.</p>
+<ol>
+<li><strong>Enum separator asymmetry.</strong> Multi-line string enums separate name and value
+with whitespace (<code>ready gotowe</code>); multi-line integer enums use <code>=</code>
+(<code>read = 1</code>). v1 documents both as-is; whether <code>=</code> should be uniformly
+optional is undecided.</li>
+<li><strong>Severity of the missing <code>effects:</code>/<code>purity</code> diagnostic.</strong>
+v0 says “error/warning” without choosing; v1 lists it under warnings with an explicit
+<em>severity TBD</em>.</li>
+<li><strong>The kind catalog</strong> (<code>class</code>/<code>api</code>/<code>component</code>/<code>executable</code>)
+is open by design; v0 suggests the invocation model as the criterion for closing it.</li>
+<li><strong>v0 examples with undeclared types</strong> (<code>EventEnvelope</code>, <code>Login</code>,
+<code>Password</code>, several error names) were legal only under v0’s working-document
+disclaimer. Appendix A declares everything it references; the normative sections keep a
+few undeclared names in short snippets for brevity.</li>
+<li><strong><code>error</code> unification.</strong> v0 briefly had separate
+<code>error</code>/<code>exception</code> declarations and merged them before v1; the merged
+model is normative (§6.1).</li>
+</ol>
+
+</main>
+</div>
+</body>
+</html>
