@@ -255,3 +255,32 @@ class StorageManager
 	                       // może zdefiniowć tylko określone parametry - item zależy od typu payloada eventu, event od typu channelu
 		steps:
 			decrease payload
+
+
+class UserStateManager
+	states: // sekcja definiuje klasę jako maszynę stanów
+		anonymous -> logged in // wymienia możliwe stany i przejścia między nimi
+		logged in -> anonymous
+		logged in -> anonymous -> logged in // powyższe dwie linie można zapisać jak tą
+
+	op login(login string, password string) -> deffered bool
+
+		requires:
+			state is anonymous // formalna fraza wymogów odnośnie stanów
+		steps: 
+			call self.validateCredentials(login, password)
+
+			if ~ credentials valid
+				transition to logged in // transition to oznacza zmianę stanu
+
+	op logout() -> void
+		requires:
+			state is logged in
+
+		steps:
+			transition to anonymous
+
+
+	fn validateCredentials(login Login, password Password) -> deffered result true or InvalidCredentialsError
+
+
