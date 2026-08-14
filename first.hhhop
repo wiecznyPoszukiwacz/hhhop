@@ -1,0 +1,146 @@
+
+#HumanOnly
+
+bus RabbitInstance1 // oznacza konkretną instancję brokera. może to być serwerr RabbitMq, Valkey, a nawet wewnętrzny
+		// in-process event_emitter
+
+channel rabbitmq EventEnvelope over RabbitInstance1 
+		// jest to odpowiednik kanału wewnątrz jednego bus (np. kolejka czy exchange)
+
+event AddedToCart Item via rabbitmq 
+// event EventName EventPayloadType via channel
+// deklaruje event - typ jeggo payloadu i kanał
+
+event ScreenClear void via rabbitmq
+
+// tooling powinien informować, do jakich kanałów powinien mieć dostęp komponent
+
+type ItemId string
+	maxlen 10
+	minlen 5
+	startsWith ITM
+	regexp /[a-f0-9]+$/ // regexp dotyczy całości. tu rozbite tylko dla celów dydaktycznych
+
+type ItemAmount integer
+	min 1
+	max 999
+	
+
+
+struct Item
+	id ItemId
+	amount ItemAmount
+	
+// słownik parametrów operacji. pozwala pominąć typ parametru i utrzymać porządek nazewniczy
+param itemAmount ItemAmount
+param itemId ItemId
+
+class ShoppingCart // (class|component|api) <Name>
+	
+	state contents Item[] // state oznacza prywatne property state <name> Type
+	prop build integer // prop oznacza publiczne property - domyślnie rw
+	prop ro version integer // prop oznacza publiczne property - domyślnie rw
+		get()
+			// sekcja get() oznacza getter i jest opisywana tak jak op, nie wskazuje parametrów ani zwracanego typu. opcjonalna
+		set(value)
+			// sekcja set(value) opisuje setter, nie wskazuje typu parametru value, nie precyzuje typu zwracanego, opcjonalna
+			// przy ustawionym ro, setter jest błędem - tak jak tutaj
+	// uwaga dla implementatora: gettery i settery MUSZĄ byc zaimplementowane z użyciem natywnych mechanzmów języka jeżeli takie istnieją
+	// jeżeli nie istnieją to zgodnie z konwencją projektu (np. zmienna prywatna _version, getVersion, setVersion)
+	 
+	// słówko ro jest opcjonalne i oznacza, ze prop jest tylko do odczytu. implementator w pierwszej kolejności musi użyć natywnych narzędzi języka
+	
+
+	helper checkIfInCart(itemId) -> bool // użycie nazwy parametru ze słownika pozwala pominąć typ
+
+	op add(item Item) -> bool // op <name>(paramName [ParamType]) -> ReturnType // oznacza publiczna metode
+		throws: TooMuch // wylicza wyjatki, ktore może rzucić
+		emits: AddedToCart
+		requires: // opisuje wymagania wobec wywołującego (np. wobec parametrów)
+			#ItemExists item.id exists in catalog // # oznacza etykietę - w tym przypaadku etykietę wymagania, 
+			// nawet w #Srodku tekstu etykiety mogą byyć w różnych miejscach
+
+		impl: // wymagania odnośnie do implementacji. opisane tu rzeczy są wymagane -> implementator MUSI umieścic je w implementacji
+			call self.validateItemId(item.id) // oznacza wywołanie metody z komponentu. self to to samo co this w php/js
+			call .checkIfInCart(item.id) // self jestopcjonalne, można zacząć kropką
+			if contents contains item with id===item.id
+				increase amount in cart
+
+				if increased amount > 999 -> throw TooMuch // fraza throw Exception - oznacza, ze tu należy rzucić exc, 
+									   // exception musi byc wymieniony w throws
+
+			else
+				contents push // słowa które są state albo prop albo param są traktowane jako takowe
+				emit AddedToCart // oznacza wyemitowaie eventu. event musi być wymieniony w emits i zdefiniowany
+				
+	helper validateItemId(id ItemId) -> bool // helper to to samo co op, ale prywatne. nie może być wołane z zewnątrz
+		impl:
+			~ check if item with itemid exists in catalog // ~ oznacza fragment jako prozę
+			```id.startsWith('foo')``` // ``` ozznacza fragment jako typescript
+		guarantees: // opisuje wymagania wobec implementacji. jest to kontrakt na którym może bazować wołający
+			~ if returns true, item id is valid and item with that id exists in catalog
+			// tylda w oznaczeniu prozy jest opcjonalna, jeżeli linter nie zgłasza wątpliwości co do znaczenia linii
+
+	op remove(item Item) -> TBD // tbd to formalne oznaczenie/placeholder dla itemu, który jeszcze nie został sprecyzowwany. 
+				    // powstał po to, zeby w trakcie pracy nie zgłaszać błędów, które nie są błędami tylko jesczenie jest zrobione
+				    // tutaj TBD oznacza, że jeszcze nieznamy typu zwracanego a nie, ze remove jest do opisania
+
+class LimitedCart extends ShoppingCart
+
+	op add // jeżeli class nadpisuje implementację rodzica, parametry i typ zwracany muszą zostać pominięte
+		impl:
+			self.validateLimitedAmount(item.amount)
+			parent.op(...) // ten zapis oznacza wywołanie metody z rodzica - tej samej co nadpisywana
+			parent.remove()  // oznacza wywołanie metody parenta. błąd, jeżeli bieżąca implementacja nie nadpisuje metody remove. 
+					//   wtedy należy użyć self.remove() lub .remove. Tutaj przykład z parent.remove jest błędny
+					 // trzy kropki mają swoje znaczenie - oznaczają przekazanie parametrów w takiej kolejności jak w definicji
+
+
+	helper validateLimitedAmount(ItemAmount) -> bool  // w kontekscie gdy parametry są pozycyjne, można pominąć nazwę, jeżeli nie ma do niej
+	                                               // refereencji w innych sekcjach jak impl czy requires
+
+	helper noop(amount ItemAmount) -> void // klasyka - nazwa i typ
+	// nazwy parametrów nie mogą kolidować z nazwami propoerties i method 
+	helper noop2(itemAmount) -> void // tylko nazwa - typ wnioskowany z definicji param
+	// 
+
+	helper noop3(ItemAmount) -> void // tylko typ -> tylko gdy parametry są pozycyjne i gdy nie ma odwołania do nazwy w impl etc
+		do: // to samo co impl, ale luźniejsze - opisuje co metoda ma zrobić, nie precyzuje jak
+		    // impl jest bardzieej wyymagające - wszystkie podane elementy muszą być wywołane w takiej kolejności jak podano
+
+			~ clear screen
+			emit ScreenClear // brak tego eventu w emits: jest błędem
+
+	helper foo() -> bar
+	helper foo(itemAmount) -> baz // dopuszczamy przeciążenie helperów (ale nie op!), warunkiem jest zgrupowanie nagłówków jeden po drugim
+		do: do helper stuff
+	
+	// powyżej: typy bar i baz są niezdefiniowane - to jest błąd
+
+	helper optionalParam(amount ItemAmount = 30) // opcjonalność parametru zaznaczamy podaniem domyślnej wartości
+							// w tym przypadku brak -> i zwracanego typu jest błędem
+
+
+	helper clearScreen() -> void
+		deprecated: // oznacza item jako deprecated, musi dostarczyć opis jak ją zastąpić
+			    // tooling: buduje łańcuch użycia deprecated
+			~ use your own methods
+
+
+// extends -> dziedziczy implementację, może ją rozszerzyć
+// implements -> dziedziczy definicję, samodzielnie dostarcza implementację
+// satisfies -> 'przypadkowo' implementuje interface
+
+
+// słowo kluczowe class może zostać zastąpione innym, jeżeli kontrakt nie dotyczy konkretniie klasy jako fragmentu kodu
+// np. api (dla zdalnych wywołań), component (ozacza niesprecyzowany technicznie fragment systemu), executable (oznacza binarkę do uruchomienia)
+// katalog w tym momencie nie jest zamknięty, ale powinien być określony i nie dowollny. kandydatem do definiowania słów prawdopodobnie
+// będzie sposób wywołania
+
+class StorageManager
+	listens: rabbitmq
+
+	when AddedToCart(item, event) // to jest coś w rodzaju op czy helper, ale wywołanie następuje przez nasłuch na odpowiednim kanale
+	                       // może zdefiniowć tylko określone parametry - item zależy od typu payloada eventu, even od typu channelu
+		impl:
+			decrease payload
