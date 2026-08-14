@@ -2,10 +2,12 @@
 // Sources: src/Screen/Region.mts, src/Screen/StyleRegistry.mts,
 //          src/Screen/VirtualCursor.mts, src/Screen/controls/Toast.mts
 //
-// Convention used here: `op constructor(...)` describes the class constructor —
-// hhhop has no dedicated constructor keyword yet (see discoveries at the bottom).
-// TBD marks spots the language cannot express yet (unions, maps, function types,
-// optional values, static methods).
+// Rewritten to spec v1 syntax. Everything the original draft marked TBD because
+// the language could not express it (unions, maps, function types, optional
+// fields, static methods, constructors, enums) is now written in v1 syntax.
+// The gaps that remain in v1 are collected at the bottom of the file.
+
+reference lang TypeScript
 
 // ---------------------------------------------------------------- shared types
 
@@ -21,7 +23,7 @@ type Cell integer // a column or row coordinate, 0-based
 	min 0
 
 type Char string // a single terminal glyph (may be a wide character)
-	minlen 1
+	minLen 1
 
 type Millis integer
 	min 0
@@ -30,39 +32,51 @@ struct TerminalSize
 	width integer
 	height integer
 
-struct CellAttributes // every field is optional in the source (TBD: field optionality)
-	foreground Color
-	background Color
-	bold bool
-	dim bool
-	italic bool
-	underline bool
-	strikethrough bool
-	blink bool
-	inverse bool
+struct CellAttributes // every field is optional in the source
+	foreground? Color
+	background? Color
+	bold? bool
+	dim? bool
+	italic? bool
+	underline? bool
+	strikethrough? bool
+	blink? bool
+	inverse? bool
 
-type CursorBlinkMode string
-	regexp /^(off|steady|slow|fast|irregular|custom)$/
+enum CursorBlinkMode string
+	off
+	steady
+	slow
+	fast
+	irregular
+	custom
 
 struct CursorBlink
 	mode CursorBlinkMode
-	onMs Millis  // required only when mode === custom (TBD: conditional fields)
-	offMs Millis // required only when mode === custom
+	onMs? Millis  // required only when mode === custom (conditional fields stay prose-guarded)
+	offMs? Millis // required only when mode === custom
 
 struct BlinkPhase // internal schedule entry of VirtualCursor
 	startedAt Millis // absolute timestamp when this phase started
 	visible bool
 	duration Millis
 
-type ToastPosition string
-	regexp /^(top|bottom)-(left|center|right)$/
+enum ToastPosition string
+	topLeft top-left
+	topCenter top-center
+	topRight top-right
+	bottomLeft bottom-left
+	bottomCenter bottom-center
+	bottomRight bottom-right
+
+type WindowBorder TBD // defined by the Window spec, which is out of scope here
 
 struct ToastConstructorOptions
 	position ToastPosition
 	style StyleId // used both as window background and as base text style
-	border TBD    // WindowBorder | boolean — union types not expressible yet
+	border WindowBorder | bool
 	zIndex integer
-	width TBD     // integer | undefined — optional override of the inner text width
+	width? integer // optional override of the inner text width
 
 // ------------------------------------------------------------ param dictionary
 
@@ -74,95 +88,115 @@ param attrs CellAttributes
 param name string // style name in StyleRegistry
 param now Millis  // timestamp accepted for deterministic testing
 
+// --------------------------------------------------------------------- errors
+
+error RangeError
+	~ raised when a coordinate lies outside the region bounds
+
 // --------------------------------------------------------------------- Region
 
 class Region // rectangular cell buffer: characters + style ids, flat row-major storage
 
-	keep chars Char[]
-	keep styleIds StyleId[]
-	keep size TerminalSize
+	uses: none
 
-	op constructor(width integer, height integer) -> void
-		do:
+	state chars Char[]
+	state styleIds StyleId[]
+	state size TerminalSize
+
+	constructor(width integer, height integer)
+		should:
 			~ allocate width*height cells, every cell = space with style id 0
 
 	op getSize() -> TerminalSize
-		guarantees:
+		guarantees purity:
 			~ returns a copy — mutating the result does not affect the region
 
 	op getStyleId(x, y) -> StyleId
 		throws: RangeError
 		requires:
 			#InBounds x and y must lie inside the region
-		impl:
+		steps:
 			call .assertBounds(x, y)
 			~ return style id at flat index
+		guarantees purity
 
 	op setChar(x, y, char) -> void
 		throws: RangeError
 		requires:
 			#InBounds x and y must lie inside the region
-		impl:
+		steps:
 			call .assertBounds(x, y)
 			~ store char, leave the style id untouched
+		effects:
+			~ mutates the character buffer
 
 	op setCell(x, y, char, styleId StyleId = 0) -> void
 		throws: RangeError
 		requires:
 			#InBounds x and y must lie inside the region
-		impl:
+		steps:
 			call .assertBounds(x, y)
 			~ store char and style id at the same flat index
+		effects:
+			~ mutates the character and style-id buffers
 
 	op setStyleId(x, y, styleId) -> void
 		throws: RangeError
 		requires:
 			#InBounds x and y must lie inside the region
-		impl:
+		steps:
 			call .assertBounds(x, y)
 			~ replace the style id, leave the character untouched
+		effects:
+			~ mutates the style-id buffer
 
 	op clear() -> void
-		do:
+		should:
 			~ reset every cell to a blank space with style id 0
+		effects:
+			~ mutates the character and style-id buffers
 
 	op fill(char, styleId StyleId = 0) -> void
-		do:
+		should:
 			~ set every cell to char with styleId
+		effects:
+			~ mutates the character and style-id buffers
 
 	op getChars() -> Char[]
-		guarantees:
+		guarantees purity:
 			~ readonly view of the live character buffer, intended for rendering
 
 	op getStyleIds() -> StyleId[]
-		guarantees:
+		guarantees purity:
 			~ readonly view of the live style-id buffer, intended for rendering
 
-	helper index(x, y) -> integer
-		guarantees:
+	fn index(x, y) -> integer
+		guarantees purity:
 			~ returns y * width + x (flat row-major index)
 
-	helper assertBounds(x, y) -> void
+	fn assertBounds(x, y) -> void
 		throws: RangeError
-		guarantees:
+		guarantees purity:
 			~ returns normally only when 0 <= x < width and 0 <= y < height
 
 // -------------------------------------------------------------- StyleRegistry
 
 class StyleRegistry // maps integer style ids to CellAttributes; identical sets share one id
 
-	keep styles CellAttributes[] // index 0 is always the empty style {}
-	keep index TBD // Map serialized-key -> StyleId, for deduplication (map types not expressible yet)
-	keep named TBD // Map name -> StyleId for built-in and user-defined named styles
+	uses: none
 
-	op constructor() -> void
-		do:
+	state styles CellAttributes[] // index 0 is always the empty style {}
+	state index Map<string, StyleId> // serialized-key -> StyleId, for deduplication
+	state named Map<string, StyleId> // name -> StyleId for built-in and user-defined named styles
+
+	constructor()
+		should:
 			~ pre-register the builtin named styles (window-bg, border, border-focused,
 			~ border-disabled, text, text-focused, text-disabled, text-placeholder,
 			~ text-checked, cursor, text-selection, toast)
 
 	op register(attrs) -> StyleId
-		impl:
+		steps:
 			call .makeKey(attrs)
 			if key is already known
 				~ return the existing id
@@ -171,75 +205,96 @@ class StyleRegistry // maps integer style ids to CellAttributes; identical sets 
 		guarantees:
 			#StableIds identical attribute sets always map to the same id
 			~ returned id stays valid for the registry lifetime
+		effects:
+			~ may grow the styles list and the deduplication index
 
 	op registerNamed(name, attrs) -> StyleId
-		impl:
+		steps:
 			call .register(attrs)
 			~ associate name with the id, replacing any previous association
 		guarantees:
 			~ calling again with the same name re-points the name, never mutates styles
+		effects:
+			~ may grow the styles list; rebinds the name association
 
-	op getNamed(name) -> TBD // StyleId | undefined — optional return not expressible yet
+	op getNamed(name) -> StyleId | undefined
+		guarantees purity
 
 	op getNamedForeground(name, fallback Color) -> Color
-		guarantees:
+		guarantees purity:
 			~ never throws: returns fallback when the name is unknown
 			~ or the style has no foreground attribute
 
 	op get(styleId) -> CellAttributes
-		guarantees:
+		guarantees purity:
 			~ returns the empty style {} for unknown ids, never throws
 
 	op merge(baseId StyleId, overId StyleId) -> StyleId
-		impl:
+		steps:
 			~ if either id is 0, return the other one unchanged (no registration)
 			call .register with the union of both attribute sets
 		guarantees:
 			~ keys of the over style win over base on conflict
+		effects:
+			~ may register a new merged style
 
-	helper makeKey(attrs) -> string
-		guarantees:
+	fn makeKey(attrs) -> string
+		guarantees purity:
 			#Deterministic the key does not depend on attribute insertion order
 			~ equal attribute sets always produce equal keys
 
 // -------------------------------------------------------------- VirtualCursor
 
+const DEFAULT_CURSOR_SYMBOL Char = '▎'
+
+struct VirtualCursorOptions
+	symbol? Char       // absent means "legacy inverse-block highlight"
+	blink? CursorBlink // absent means mode steady
+
 class VirtualCursor // software cursor: glyph + blink state, sampled lazily on isVisible()
 	// note from source: a caller (typically WindowManager) must trigger re-renders
 	// on a timer so the blink state actually reaches the terminal
 
-	keep symbol TBD // Char | undefined — undefined means "legacy inverse-block highlight"
-	keep blink CursorBlink
-	keep phase TBD // BlinkPhase | null — lazily initialised so construction has no side effects
+	uses: none
 
-	op constructor(options TBD = TBD) -> void // VirtualCursorOptions, both fields optional
-		do:
+	state symbol Char | undefined // undefined means "legacy inverse-block highlight"
+	state blink CursorBlink
+	state phase BlinkPhase | null // lazily initialised so construction has no side effects
+
+	constructor(options VirtualCursorOptions = TBD) // default: empty options — see gaps note
+		should:
 			~ defaults: symbol = undefined (inverse-block), blink = mode steady, phase = null
 
 	op getSymbol() -> Char
-		guarantees:
-			~ returns the default caret glyph when no custom symbol was set
+		guarantees purity:
+			~ returns DEFAULT_CURSOR_SYMBOL when no custom symbol was set
 			~ use hasCustomSymbol() to distinguish the two cases
 
 	op hasCustomSymbol() -> bool
+		guarantees purity
 
-	op setSymbol(symbol TBD) -> void // Char | undefined; undefined reverts to inverse-block
+	op setSymbol(symbol Char | undefined) -> void // undefined reverts to inverse-block
+		effects:
+			~ replaces the cursor glyph configuration
 
 	op getBlink() -> CursorBlink
+		guarantees purity
 
 	op setBlink(blink CursorBlink) -> void
-		impl:
+		steps:
 			~ store the new configuration
 			~ reset the phase so the new mode starts in its "on" phase immediately
+		effects:
+			~ replaces the blink configuration and restarts the phase schedule
 
-	op getTickHintMs() -> TBD // Millis | null
-		guarantees:
+	op getTickHintMs() -> Millis | null
+		guarantees purity:
 			~ null means the cursor is static (modes off and steady)
 			~ otherwise: the fastest re-render cadence that shows the blink faithfully
 			~ for irregular mode this is the minimum possible off-phase duration
 
-	op isVisible(now = TBD) -> bool // default value is the current timestamp
-		impl:
+	op isVisible(now Millis = TBD) -> bool // default: current timestamp — see gaps note
+		steps:
 			~ mode off returns false, mode steady returns true, without touching phase
 			~ lazily initialise the phase on first call, starting visible
 			~ walk phases forward until the one covering now; the walk must be
@@ -247,21 +302,28 @@ class VirtualCursor // software cursor: glyph + blink state, sampled lazily on i
 			~ every phase duration independently
 		guarantees:
 			~ deterministic when now is supplied explicitly (except irregular mode)
+		effects:
+			~ lazily initialises and advances the internal phase schedule
 
-	op resetPhase(now = TBD) -> void // default value is the current timestamp
-		do:
+	op resetPhase(now Millis = TBD) -> void // default: current timestamp — see gaps note
+		should:
 			~ begin a fresh "on" phase at now
 			~ used to keep the cursor steady while the user types
+		effects:
+			~ replaces the current phase
 
-	helper firstOnDuration() -> Millis
-		impl:
+	fn firstOnDuration() -> Millis
+		steps:
 			call .phaseDuration(true)
+		guarantees purity
 
-	helper phaseDuration(visible bool) -> Millis
+	fn phaseDuration(visible bool) -> Millis
 		guarantees:
 			~ off and steady yield infinity, slow/fast yield their preset durations
 			~ custom yields the configured onMs/offMs
 			~ irregular yields a random duration within the preset bounds
+		effects:
+			~ none on cursor state; irregular mode draws randomness (not pure)
 
 // ---------------------------------------------------------------------- Toast
 
@@ -274,16 +336,18 @@ class Toast extends Window // transient overlay window produced by Screen.toast(
 	// (or options.width when provided) + 1 cell padding each side + border insets;
 	// height is always one text row plus vertical border insets — no wrapping
 
-	keep message string
-	keep toastPosition ToastPosition // read by Screen when re-flowing the toast stack
-	keep toastStyle StyleId          // shared by background fill and text row
-	keep dismissHandler TBD          // callback | undefined — function types not expressible yet
+	uses: StyleRegistry
 
-	op constructor(text string, options ToastConstructorOptions) -> void
+	state message string
+	state toastPosition ToastPosition // read by Screen when re-flowing the toast stack
+	state toastStyle StyleId          // shared by background fill and text row
+	state dismissHandler fn() -> void | undefined // unset until attachDismiss
+
+	constructor(text string, options ToastConstructorOptions)
 		requires:
 			#PlacedByScreen the caller (Screen.toast) places the toast via addChild
 			#ResolvedOptions every options field is already filled in by Screen.toast
-		impl:
+		steps:
 			~ resolve border sides from options.border
 			~ inner width = max(1, options.width or measured string width)
 			~ total width = inner + 2 (padding) + horizontal border insets
@@ -292,37 +356,53 @@ class Toast extends Window // transient overlay window produced by Screen.toast(
 			~ write text into the body with the toast style
 
 	op getMessage() -> string
+		guarantees purity
 
 	op getToastStyle() -> StyleId
-		guarantees:
+		guarantees purity:
 			~ the same id is used for the background fill and the text row
 
 	op getToastPosition() -> ToastPosition
+		guarantees purity
 
-	op attachDismiss(handler TBD) -> void // callback registered by Screen.toast
+	op attachDismiss(handler fn() -> void) -> void // callback registered by Screen.toast
 		requires:
 			#OnceAfterConstruction called once, immediately after construction
+		effects:
+			~ stores the dismiss handler
 		// exists so Toast does not need a circular reference to Screen
 
 	op dismiss() -> void
-		impl:
-			~ invoke the dismiss handler when attached, otherwise do nothing
-		guarantees:
+		guarantees idempotency:
 			~ safe to call before attachDismiss (no-op)
 			~ safe to call twice (the Screen guards re-dismissal)
+		steps:
+			~ invoke the dismiss handler when attached, otherwise do nothing
+		effects:
+			~ triggers removal of the toast via the attached handler
 
-	op resolveDefaultStyle() -> StyleId // static in the source — hhhop has no static notation yet
-		do:
+	static op resolveDefaultStyle() -> StyleId
+		should:
 			~ return the registry id of the builtin toast style,
 			~ registering the default attributes first when the name is missing
+		effects:
+			~ may register the default toast style in the registry
 
 // ------------------------------------------------------ language gaps (notes)
-// Constructs the source code needed but hhhop cannot express yet:
-// - constructors (worked around with `op constructor`)
-// - static methods (Toast.resolveDefaultStyle)
-// - union types (WindowBorder | boolean, StyleId | undefined, CursorBlink variants)
-// - optional / nullable values and optional struct fields
-// - map/dictionary types (StyleRegistry.index, StyleRegistry.named)
-// - function types as parameters (Toast.attachDismiss handler)
-// - module-level constants and free functions (DEFAULT_CURSOR_SYMBOL, randomBetween)
-// - expression defaults for parameters (now = Date.now())
+// Gaps that remain after the v1 rewrite — everything else from the original
+// list (constructors, statics, unions, maps, function types, optional fields,
+// module constants, enums) is now expressible:
+//
+// - expression defaults for parameters: `now = Date.now()` and `options = {}`
+//   have no v1 syntax; marked `= TBD` with a prose comment instead
+// - optionality outside struct fields: `?` is defined only for struct fields,
+//   so optional state properties and parameters must fall back to unions with
+//   `undefined`/`null` (state symbol, state phase, state dismissHandler) —
+//   readable, but reference-lang-specific rather than abstract
+// - precedence of `|` against compound types is unspecified:
+//   `fn() -> void | undefined` is ambiguous (union of the function type, or a
+//   function returning `void | undefined`?)
+// - free module-level functions: randomBetween(min, max) from the source has
+//   no home — `fn` exists only as a class member
+// - conditional struct fields (CursorBlink.onMs required only when
+//   mode === custom) can only be prose-guarded optional fields
