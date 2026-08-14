@@ -1,23 +1,27 @@
-
 #HumanOnly
 
-bus RabbitInstance1 // oznacza konkretną instancję brokera. może to być serwerr RabbitMq, Valkey, a nawet wewnętrzny
+// podział na pliki i importowanie
+// na ten moment zakładamy brak konieczności importowania implicite -> czytane są wszystkie pliki z katalogu
+// i sub-katalogów; i traktowane jak jedno
+// do rozważenia zmiana podejścir
+
+bus RabbitInstance1 // oznacza konkretną instancję brokera. może to być serwer RabbitMq, Valkey, a nawet wewnętrzny
 		// in-process event_emitter
 
-channel rabbitmq EventEnvelope over RabbitInstance1 
+channel orderEvents EventEnvelope over RabbitInstance1 
 		// jest to odpowiednik kanału wewnątrz jednego bus (np. kolejka czy exchange)
 
-event AddedToCart Item via rabbitmq 
+event AddedToCart Item via orderEvents 
 // event EventName EventPayloadType via channel
-// deklaruje event - typ jeggo payloadu i kanał
+// deklaruje event - typ jego payloadu i kanał
 
-event ScreenClear void via rabbitmq
+event ScreenClear void via orderEvents
 
 // tooling powinien informować, do jakich kanałów powinien mieć dostęp komponent
 
 type ItemId string
-	maxlen 10
-	minlen 5
+	maxLen 10
+	minLen 5
 	startsWith ITM
 	regexp /[a-f0-9]+$/ // regexp dotyczy całości. tu rozbite tylko dla celów dydaktycznych
 
@@ -25,42 +29,104 @@ type ItemAmount integer
 	min 1
 	max 999
 	
+enum Status string // enumy podają swój typ
+	ready     
+	waiting
+	ongoing
+
+enum Location string 'Gdynia', 'London' // opcjonalny format zapisu stringów -> w jednej linii, wymagają ' lub " 
+
+enum Flag integer // enum może być typu int
+	1
+	2
+	4
+	8
+
+enum SecondaryFlag integer 1, 2, 4
+
+type Identifier integer | string // system typów obsługuje unie wszędzie tam, gdzie można użyć nazwy typu
 
 
 struct Item
 	id ItemId
 	amount ItemAmount
+	wrapAsGift? bool // wartości opcjonalne w struct
+	addDecorativeRibbon? bool = false // wartości opcjonalne z wartością domyślną
 	
 // słownik parametrów operacji. pozwala pominąć typ parametru i utrzymać porządek nazewniczy
 param itemAmount ItemAmount
 param itemId ItemId
 
+// każdy error który może zostać zwrócony w Result<T, E> musi zostać zadeklarowany
+error TooMuch 
+	~ raised when a cart line would exceed the ItemAmount maximum
+
+// to samo dotyczy wyjątków które można rzucić
+exception ParseError
+	line integer
+	column integer
+
+// kwestią tbd jest określenie czy error i exception są wymienne jeżeli chodzi o użycie
+// prawdopodobnie nie, gdyż ich obsługa w kodzie jest inna
+// ale ją można wydedukować z sekcji w op -> czy throws czy raises
+
 class ShoppingCart // (class|component|api) <Name>
 	
 	state contents Item[] // state oznacza prywatne property state <name> Type
 	prop build integer // prop oznacza publiczne property - domyślnie rw
-	prop ro version integer // prop oznacza publiczne property - domyślnie rw
+	prop version integer // prop oznacza publiczne property - domyślnie rw
 		get()
 			// sekcja get() oznacza getter i jest opisywana tak jak op, nie wskazuje parametrów ani zwracanego typu. opcjonalna
 		set(value)
 			// sekcja set(value) opisuje setter, nie wskazuje typu parametru value, nie precyzuje typu zwracanego, opcjonalna
-			// przy ustawionym ro, setter jest błędem - tak jak tutaj
+
 	// uwaga dla implementatora: gettery i settery MUSZĄ byc zaimplementowane z użyciem natywnych mechanzmów języka jeżeli takie istnieją
 	// jeżeli nie istnieją to zgodnie z konwencją projektu (np. zmienna prywatna _version, getVersion, setVersion)
 	 
-	// słówko ro jest opcjonalne i oznacza, ze prop jest tylko do odczytu. implementator w pierwszej kolejności musi użyć natywnych narzędzi języka
+	invariants: // warunek prawdziwy pomiędzy każdymi dwoma wywołaniami op
+		~ every item in contents has amount within ItemAmount bounds
+		#NoDuplicates no two items in contents share an id
+
+	readonly build integer // słówko readonly oznacza prop tylko do odczytu. implementator w pierwszej kolejności musi użyć natywnych narzędzi języka
+		get()
+			// sekcja get() oznacza getter i jest opisywana tak jak op, nie wskazuje parametrów ani zwracanego typu. opcjonalna
+			// w kontekście readonly, set jest błędem
 	
+	constructor(param integer) // jak op, nie definiuje typu zwracanego
+	init(param integer) // jak constructor() ale prywatny - takiego obiektu nie można stworzyć z użyciem new (używane np. w singletonach)
+			// tooling: klasa zawierająca init zamiast constructora powinna mieć to w swoich metadanych
+			//          być może inne języki też
+			// jednoczesny init() i constructor() dla jednej klasy to błąd
+	destructor() // jak op, nie definiuje typu zwracanego ani parametrów
+			// implementator powinien użyć standardowych narzędzi języka; jeżeli język nie oferuje destruktora -> należy skonsultować się z 
+			// właścicielem projektu
+			// tooling: klasa zawierająca destruktor powinna mieć to opisane w swoich metadanych 
+			//          np. javascript wymaga użycia słówka using przy deklaracji zmiennej zamiast const czy let
+			//          być może inne języki też
 
-	helper checkIfInCart(itemId) -> bool // użycie nazwy parametru ze słownika pozwala pominąć typ
+	proc doSth() -> void // proc to to samo co fn ale statyczne
+			// nie mam pewności co do tego rozwiązania; być może statyki powinny być tylko opisywane w prozie?
+			// zależy mi, na unikaniu modyfikatorów przy fn -> preferuję słówka opisujące rodzaj metody pod kontem jej zastosowania a nie cech
 
-	op add(item Item) -> bool // op <name>(paramName [ParamType]) -> ReturnType // oznacza publiczna metode
+	fn checkIfInCart(itemId) -> bool // użycie nazwy parametru ze słownika pozwala pominąć typ
+		guarantees purity // sekcja guarantees może zawierać dodatkowe, predefiniowane gwarancje; tu: funkcja jest pure; jeżeli nie ma więcej
+		// tekstu w sekcji, dwukropek należy pominąć
+
+	op add(item object) -> bool // op <name>(paramName [ParamType]) -> ReturnType // oznacza publiczna metode
+		// op zawarte w API ma zakaz używania typów innych niż prymitywy - jeżeli op jest wystawiane poza środowisko programu
+		// (czyli przekraczamy granice środowisk), technicznie nie jest możliwe przekazanie mu natywnego obiektu - z reguły jest on
+		// serializowany (np. do json); brak typów złożonych wymusza na implementującym konwersję a co za tym idzie walidację
 		throws: TooMuch // wylicza wyjatki, ktore może rzucić
+
+		// op w API/api ma zakaz używania throw - przekracza granice runtime i na ma możliwości przenoszenia przez nią wyjątków
 		emits: AddedToCart
 		requires: // opisuje wymagania wobec wywołującego (np. wobec parametrów)
-			#ItemExists item.id exists in catalog // # oznacza etykietę - w tym przypaadku etykietę wymagania, 
+			#ItemExists item.id exists in catalog // # oznacza etykietę - w tym przypadku etykietę wymagania, 
 			// nawet w #Srodku tekstu etykiety mogą byyć w różnych miejscach
 
-		impl: // wymagania odnośnie do implementacji. opisane tu rzeczy są wymagane -> implementator MUSI umieścic je w implementacji
+		steps: // wymagania odnośnie do implementacji. opisane tu rzeczy są wymagane -> implementator MUSI umieścic je w implementacji
+			convert item to Item // oznacza konwersję typu parametru (lub innej zmiennej) z typu prymitywnego na 
+				// typy złożone; osoba implementująca musi w tym momencie zadbać o prawidłowe rzutowanie oraz walidację danych 
 			call self.validateItemId(item.id) // oznacza wywołanie metody z komponentu. self to to samo co this w php/js
 			call .checkIfInCart(item.id) // self jestopcjonalne, można zacząć kropką
 			if contents contains item with id===item.id
@@ -71,10 +137,35 @@ class ShoppingCart // (class|component|api) <Name>
 
 			else
 				contents push // słowa które są state albo prop albo param są traktowane jako takowe
-				emit AddedToCart // oznacza wyemitowaie eventu. event musi być wymieniony w emits i zdefiniowany
+				emit AddedToCart(item) // oznacza wyemitowaie eventu. event musi być wymieniony w emits i zdefiniowany
+							// parametr musi pasować do definicji payloadu eventu
+
+			// jeżeli funkcja wołana z call definiuje, że rzuca wyjątki lub zwraca błędy, należy/można
+			// opisać akcje do wykonania dla poszczególnych błędów/wyjątków
+			// robi się to słowem kluczowym on Błąd -> informacje
+			call .tryToStore()
+				on WriteError -> log to console
+				on InnyError -> log to console
+				on ConnectionError -> return err DodatkowyBlad
+				on error -> TBD
+
+	fn tryToStore() -> result bool or WriteError | InnyError
+		// obsługa Result<T, E> jako first class odbywa się przez poprzedzenie typu zwracanego słowem kluczowym result 
+		// a po typie zwracanym słowo or oraz możliwy typ błędu
+		~ stores cart's status in persistent storage
+		throws: ConnectionError
+		raises: WriteError | InnyError // nie mam pewności, czy zachować to dla spójności z throws, czy errors lepiej pasują w typie zwracanym
+		should: 
+			return result with error on failure
+			throw ConnectionError when can't connect to cart db
+
+	fn notifyUser() -> deferred bool // słowo kluczowe deferred przed zwracanym typem oznacza fn asynchroniczną; 
+	// nie jest dostępne dla op w api
 				
-	helper validateItemId(id ItemId) -> bool // helper to to samo co op, ale prywatne. nie może być wołane z zewnątrz
-		impl:
+	fn validateItemId(id ItemId) -> bool // fn to to samo co op, ale prywatne. nie może być wołane z zewnątrz
+		example: // sekcja przykładów
+			~ validateItemId('non-existent') -> false
+		steps:
 			~ check if item with itemid exists in catalog // ~ oznacza fragment jako prozę
 			```id.startsWith('foo')``` // ``` ozznacza fragment jako typescript
 		guarantees: // opisuje wymagania wobec implementacji. jest to kontrakt na którym może bazować wołający
@@ -84,47 +175,67 @@ class ShoppingCart // (class|component|api) <Name>
 	op remove(item Item) -> TBD // tbd to formalne oznaczenie/placeholder dla itemu, który jeszcze nie został sprecyzowwany. 
 				    // powstał po to, zeby w trakcie pracy nie zgłaszać błędów, które nie są błędami tylko jesczenie jest zrobione
 				    // tutaj TBD oznacza, że jeszcze nieznamy typu zwracanego a nie, ze remove jest do opisania
+		guarantees idempotency: // idempotency to kolejna nazwana gwarancja
+			~ no-op if item is not in cart
+
+		effects: // sekcja effects opisuje, jak fn/op wpływa na stan środowiska; 
+			// obecność sekcji effects wyklucza gwarancję purity
+			// effects: i guarantees purity w jednej fn -> błąd 
+			// jeżeli fn nie ma ani effects: ani guarantees purity -> błąd/ostrzeżenie
+			~ alters user's cart contents, writes to db
+
+// interfejsy są opisywane tak samo jak klasy, ale opisują tylko op, readonly i prop
+// op mogą zawierać sekcję should, ale nie mogą zawierać sekcji steps
+interface ItemContainer 
 
 class LimitedCart extends ShoppingCart
 
+	uses: none // sekcja uses powinna wymieniać wszystkie komponenty, od których zależny jest ten komponent/klasa
+	// (nie może pojawić się call dependency.method(), jeżeli dependency nie ma w uses: -> nie dotyczy to super i self)
+	// jeżeli klasa/komponent nie używa innych komponentów, można to zaznaczyć pisząc uses: none
+	// brak uses: jest traktowany jako warn w trybie strict lintera
+
 	op add // jeżeli class nadpisuje implementację rodzica, parametry i typ zwracany muszą zostać pominięte
-		impl:
-			self.validateLimitedAmount(item.amount)
-			parent.op(...) // ten zapis oznacza wywołanie metody z rodzica - tej samej co nadpisywana
-			parent.remove()  // oznacza wywołanie metody parenta. błąd, jeżeli bieżąca implementacja nie nadpisuje metody remove. 
-					//   wtedy należy użyć self.remove() lub .remove. Tutaj przykład z parent.remove jest błędny
-					 // trzy kropki mają swoje znaczenie - oznaczają przekazanie parametrów w takiej kolejności jak w definicji
+		steps:
+			call self.validateLimitedAmount(item.amount)
+			super(...) // ten zapis oznacza wywołanie metody z rodzica - tej samej co nadpisywana (tu: add)
+					// trzy kropki mają swoje znaczenie - oznaczają przekazanie parametrów w takiej kolejności jak w definicji
+			super.remove()  // oznacza wywołanie metody parenta. błąd, jeżeli bieżąca implementacja nie nadpisuje metody remove. 
+					//   wtedy należy użyć self.remove() lub .remove. Tutaj przykład z super.remove jest błędny
 
 
-	helper validateLimitedAmount(ItemAmount) -> bool  // w kontekscie gdy parametry są pozycyjne, można pominąć nazwę, jeżeli nie ma do niej
-	                                               // refereencji w innych sekcjach jak impl czy requires
+	fn validateLimitedAmount(ItemAmount) -> bool  // w kontekscie gdy parametry są pozycyjne, można pominąć nazwę, jeżeli nie ma do niej
+	                                               // refereencji w innych sekcjach jak steps czy requires
 
-	helper noop(amount ItemAmount) -> void // klasyka - nazwa i typ
+	fn noop(amount ItemAmount) -> void // klasyka - nazwa i typ
 	// nazwy parametrów nie mogą kolidować z nazwami propoerties i method 
-	helper noop2(itemAmount) -> void // tylko nazwa - typ wnioskowany z definicji param
+	fn noop2(itemAmount) -> void // tylko nazwa - typ wnioskowany z definicji param
 	// 
 
-	helper noop3(ItemAmount) -> void // tylko typ -> tylko gdy parametry są pozycyjne i gdy nie ma odwołania do nazwy w impl etc
-		do: // to samo co impl, ale luźniejsze - opisuje co metoda ma zrobić, nie precyzuje jak
-		    // impl jest bardzieej wyymagające - wszystkie podane elementy muszą być wywołane w takiej kolejności jak podano
+	fn noop3(ItemAmount) -> void // tylko typ -> tylko gdy parametry są pozycyjne i gdy nie ma odwołania do nazwy w steps etc
+		should: // to samo co steps, ale luźniejsze - opisuje co metoda ma zrobić, nie precyzuje jak
+		    // steps jest bardzieej wyymagające - wszystkie podane elementy muszą być wywołane w takiej kolejności jak podano
 
 			~ clear screen
 			emit ScreenClear // brak tego eventu w emits: jest błędem
 
-	helper foo() -> bar
-	helper foo(itemAmount) -> baz // dopuszczamy przeciążenie helperów (ale nie op!), warunkiem jest zgrupowanie nagłówków jeden po drugim
-		do: do helper stuff
+	fn foo() -> bar
+	fn foo(itemAmount) -> baz // dopuszczamy przeciążenie fn (ale nie op!), warunkiem jest zgrupowanie nagłówków jeden po drugim
+		should: do fn stuff
 	
 	// powyżej: typy bar i baz są niezdefiniowane - to jest błąd
 
-	helper optionalParam(amount ItemAmount = 30) // opcjonalność parametru zaznaczamy podaniem domyślnej wartości
+	fn optionalParam(amount ItemAmount = 30) // opcjonalność parametru zaznaczamy podaniem domyślnej wartości
 							// w tym przypadku brak -> i zwracanego typu jest błędem
 
 
-	helper clearScreen() -> void
+	fn clearScreen() -> void
 		deprecated: // oznacza item jako deprecated, musi dostarczyć opis jak ją zastąpić
 			    // tooling: buduje łańcuch użycia deprecated
 			~ use your own methods
+
+	fn 
+
 
 
 // extends -> dziedziczy implementację, może ją rozszerzyć
@@ -134,13 +245,13 @@ class LimitedCart extends ShoppingCart
 
 // słowo kluczowe class może zostać zastąpione innym, jeżeli kontrakt nie dotyczy konkretniie klasy jako fragmentu kodu
 // np. api (dla zdalnych wywołań), component (ozacza niesprecyzowany technicznie fragment systemu), executable (oznacza binarkę do uruchomienia)
-// katalog w tym momencie nie jest zamknięty, ale powinien być określony i nie dowollny. kandydatem do definiowania słów prawdopodobnie
+// katalog w tym momencie nie jest zamknięty, ale powinien być określony i nie dowolny. kandydatem do definiowania słów prawdopodobnie
 // będzie sposób wywołania
 
 class StorageManager
-	listens: rabbitmq
+	listens: orderEvents
 
-	when AddedToCart(item, event) // to jest coś w rodzaju op czy helper, ale wywołanie następuje przez nasłuch na odpowiednim kanale
-	                       // może zdefiniowć tylko określone parametry - item zależy od typu payloada eventu, even od typu channelu
-		impl:
+	when AddedToCart(item, event) // to jest coś w rodzaju op czy fn, ale wywołanie następuje przez nasłuch na odpowiednim kanale
+	                       // może zdefiniowć tylko określone parametry - item zależy od typu payloada eventu, event od typu channelu
+		steps:
 			decrease payload
