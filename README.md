@@ -1,0 +1,23 @@
+# hhhop
+
+Język specyfikacji kontraktów oprogramowania, projektowany wokół pary
+**autor-człowiek / czytelnik-człowiek-lub-AI**: składnia ma być szybka
+w pisaniu i wybaczająca, a tam gdzie to możliwe pokrywać się z konwencjami
+masowo obecnymi w korpusach treningowych modeli (TypeScript, design-by-contract,
+klasyka OOP), żeby czytelnik rozumiał ją „za darmo".
+
+Specyfikacja opisuje kontrakty (typy, klasy, operacje, eventy, maszyny stanów,
+sekcje `requires`/`guarantees`/`steps`/`should`/`effects`), a implementację
+w języku docelowym dostarcza człowiek lub AI na jej podstawie.
+
+## Struktura repozytorium
+
+- `first.hhhop` — robocza specyfikacja języka: dokument pokazujący składnię
+  i dostępne sekcje na przykładach. Plik `#HumanOnly` — edytowany wyłącznie
+  przez właściciela projektu.
+- `lab/` — specyfikacje innych projektów spisane w hhhop; służą do testowania
+  kompletności języka na realnym kodzie (co się nie dało zapisać → kandydat
+  na nową konstrukcję).
+- `archive/` — historyczne notatki recenzyjne z kolejnych iteracji języka
+  (uwagi do słów kluczowych, listy braków i propozycji); ich treść została
+  już wchłonięta do `first.hhhop`.

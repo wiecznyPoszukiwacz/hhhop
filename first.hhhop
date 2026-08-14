@@ -1,9 +1,27 @@
 #HumanOnly
 
+// uwaga co do statusu dokumentu: jest to dokument roboczy pokazujący składnię i dostępne sekcje specyfikacji
+// w tej wersji nie musi być wolny od błędów np. nie wszystkie użyte typy są zadeklarowane - to zadanie na kolejne wersje
+
 // podział na pliki i importowanie
 // na ten moment zakładamy brak konieczności importowania implicite -> czytane są wszystkie pliki z katalogu
 // i sub-katalogów; i traktowane jak jedno
 // do rozważenia zmiana podejścir
+// słowo kluczowe import jest zarezerwowane na przyszłość
+
+reference lang TypeScript // dyrektywa reference lang (jeżeli pominięta - typescript) określa słownik
+			// typów i ich zapisu używany w specyfikacji
+			// domyślnie można więc używać wszystkich typów TS: Map<K, V>, Array<T>, Record<K,V> etc
+
+			// reference lang określa też, domyślny język dla operatora fence ```...```
+
+// wspólne typy: bez względu na reference lang, prawidłowe są typy: integer, float, string, Array<T>, T[], fn() -> void
+
+
+// poza aktualną wersją specyfikacji są:
+// * zmiana języka w fence
+// * since/experimental
+
 
 bus RabbitInstance1 // oznacza konkretną instancję brokera. może to być serwer RabbitMq, Valkey, a nawet wewnętrzny
 		// in-process event_emitter
@@ -19,6 +37,9 @@ event ScreenClear void via orderEvents
 
 // tooling powinien informować, do jakich kanałów powinien mieć dostęp komponent
 
+
+const MAX_AMOUNT integer = 100 // stałe
+
 type ItemId string
 	maxLen 10
 	minLen 5
@@ -30,19 +51,25 @@ type ItemAmount integer
 	max 999
 	
 enum Status string // enumy podają swój typ
-	ready     
-	waiting
-	ongoing
+	ready gotowe // dla stringowych zasada -  pierwsze słowo to nazwa, cała reszta to wartość   
+	waiting oczekuje na uruchomienie
+	ongoing trwa
 
-enum Location string 'Gdynia', 'London' // opcjonalny format zapisu stringów -> w jednej linii, wymagają ' lub " 
+enum Month string // skrótowy zapis jeżeli nazwa=wartość
+	jan
+	feb
+	mar
+	apr
+
+enum Location string gdynia = 'Gdynia', london = 'London' // opcjonalny format zapisu stringów -> w jednej linii, wymagają ' lub "  (tylko przy zapisie jednolinijkowym)
 
 enum Flag integer // enum może być typu int
-	1
-	2
-	4
-	8
+	read = 1
+	write = 2
+	append = 4
+	delete = 8
 
-enum SecondaryFlag integer 1, 2, 4
+enum SecondaryFlag integer allowed = 1, denied = 2, unknown = 4 // zbieżność unknown z js przypadkowa
 
 type Identifier integer | string // system typów obsługuje unie wszędzie tam, gdzie można użyć nazwy typu
 
@@ -57,23 +84,20 @@ struct Item
 param itemAmount ItemAmount
 param itemId ItemId
 
-// każdy error który może zostać zwrócony w Result<T, E> musi zostać zadeklarowany
+// każdy error który może zostać zwrócony w Result<T, E>
+// oraz każde exception które może zostać rzucone - muszą zostać zadeklarowane
 error TooMuch 
 	~ raised when a cart line would exceed the ItemAmount maximum
 
-// to samo dotyczy wyjątków które można rzucić
-exception ParseError
+error ParseError
 	line integer
 	column integer
 
-// kwestią tbd jest określenie czy error i exception są wymienne jeżeli chodzi o użycie
-// prawdopodobnie nie, gdyż ich obsługa w kodzie jest inna
-// ale ją można wydedukować z sekcji w op -> czy throws czy raises
 
 class ShoppingCart // (class|component|api) <Name>
 	
 	state contents Item[] // state oznacza prywatne property state <name> Type
-	prop build integer // prop oznacza publiczne property - domyślnie rw
+	prop build integer // prop oznacza publiczne property 
 	prop version integer // prop oznacza publiczne property - domyślnie rw
 		get()
 			// sekcja get() oznacza getter i jest opisywana tak jak op, nie wskazuje parametrów ani zwracanego typu. opcjonalna
@@ -91,6 +115,10 @@ class ShoppingCart // (class|component|api) <Name>
 		get()
 			// sekcja get() oznacza getter i jest opisywana tak jak op, nie wskazuje parametrów ani zwracanego typu. opcjonalna
 			// w kontekście readonly, set jest błędem
+
+		// w tej klasie ponowne zadeklarowanie build jest błędem
+
+	fn build() -> void // to też jest błąd -> fn/op nie mogą mieć takich samych nazw jak properties etc
 	
 	constructor(param integer) // jak op, nie definiuje typu zwracanego
 	init(param integer) // jak constructor() ale prywatny - takiego obiektu nie można stworzyć z użyciem new (używane np. w singletonach)
@@ -104,9 +132,8 @@ class ShoppingCart // (class|component|api) <Name>
 			//          np. javascript wymaga użycia słówka using przy deklaracji zmiennej zamiast const czy let
 			//          być może inne języki też
 
-	proc doSth() -> void // proc to to samo co fn ale statyczne
-			// nie mam pewności co do tego rozwiązania; być może statyki powinny być tylko opisywane w prozie?
-			// zależy mi, na unikaniu modyfikatorów przy fn -> preferuję słówka opisujące rodzaj metody pod kontem jej zastosowania a nie cech
+	static fn doSth() -> void //  słowo static dodane do fn lub op oznacza metodę statyczną
+		// op w api nie może być static
 
 	fn checkIfInCart(itemId) -> bool // użycie nazwy parametru ze słownika pozwala pominąć typ
 		guarantees purity // sekcja guarantees może zawierać dodatkowe, predefiniowane gwarancje; tu: funkcja jest pure; jeżeli nie ma więcej
@@ -149,18 +176,18 @@ class ShoppingCart // (class|component|api) <Name>
 				on ConnectionError -> return err DodatkowyBlad
 				on error -> TBD
 
-	fn tryToStore() -> result bool or WriteError | InnyError
-		// obsługa Result<T, E> jako first class odbywa się przez poprzedzenie typu zwracanego słowem kluczowym result 
-		// a po typie zwracanym słowo or oraz możliwy typ błędu
+	fn tryToStore() -> Result<bool, WriteError | InnyError>
+		// obsługa Result<T, E> jako first class odbywa się przez użycie typu Result<T, E>
 		~ stores cart's status in persistent storage
 		throws: ConnectionError
-		raises: WriteError | InnyError // nie mam pewności, czy zachować to dla spójności z throws, czy errors lepiej pasują w typie zwracanym
 		should: 
 			return result with error on failure
 			throw ConnectionError when can't connect to cart db
 
 	fn notifyUser() -> deferred bool // słowo kluczowe deferred przed zwracanym typem oznacza fn asynchroniczną; 
-	// nie jest dostępne dla op w api
+	// nie jest dostępne dla op w api - promise etc nie przetrwa granicy środowisk
+
+	// jeżeli w steps albo should występuje call do fn która jest deferred, fn która dokonuje calla też musi być deferred, za wyjątkiem op w api
 				
 	fn validateItemId(id ItemId) -> bool // fn to to samo co op, ale prywatne. nie może być wołane z zewnątrz
 		example: // sekcja przykładów
@@ -234,8 +261,6 @@ class LimitedCart extends ShoppingCart
 			    // tooling: buduje łańcuch użycia deprecated
 			~ use your own methods
 
-	fn 
-
 
 
 // extends -> dziedziczy implementację, może ją rozszerzyć
@@ -263,7 +288,7 @@ class UserStateManager
 		logged in -> anonymous
 		logged in -> anonymous -> logged in // powyższe dwie linie można zapisać jak tą
 
-	op login(login string, password string) -> deffered bool
+	op login(login string, password string) -> deferred bool
 
 		requires:
 			state is anonymous // formalna fraza wymogów odnośnie stanów
@@ -281,6 +306,6 @@ class UserStateManager
 			transition to anonymous
 
 
-	fn validateCredentials(login Login, password Password) -> deffered result true or InvalidCredentialsError
+	fn validateCredentials(login Login, password Password) -> deferred Result<true, InvalidCredentialsError>
 
 
