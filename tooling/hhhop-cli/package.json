@@ -1,0 +1,27 @@
+{
+  "name": "hhhop-cli",
+  "version": "0.1.0",
+  "description": "Parser, linter and CLI for the hhhop contract specification language",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "hhhop": "dist/src/cli.mjs"
+  },
+  "main": "dist/src/index.mjs",
+  "types": "dist/src/index.d.mts",
+  "files": [
+    "dist/src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/test/**/*.test.mjs\"",
+    "check": "node dist/src/cli.mjs check"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.0"
+  }
+}

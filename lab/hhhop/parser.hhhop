@@ -1,0 +1,585 @@
+// hhhop specification of the hhhop parser — part 3 of 3: the syntactic layer.
+//
+// Classes: DiagnosticSink (shared collector), TypeExpressionParser (§4/§5 type
+// notation), HeaderParser (member headers, §9–§11, §15.2, §17), StepParser (§13
+// vocabulary), Parser (declarations, bodies, sections — the entry point for one
+// file) and SpecLoader (§2 whole-directory model). Types live in ast.hhhop; the
+// param dictionary from lexer.hhhop is shared (see gaps note on param scoping).
+//
+// Language gaps met while writing all three files are listed at the bottom.
+
+reference lang TypeScript
+
+// ------------------------------------------------------------ param dictionary
+
+param block Block
+param blocks Block[]
+param diagnostic Diagnostic
+param root FilePath
+param path FilePath
+
+// -------------------------------------------------------------------- errors
+
+error UnreadableRoot
+	~ raised by SpecLoader when the root directory does not exist or cannot be listed
+
+error IoFailure // stub for the FileSystem component; the real catalog is out of scope
+	path FilePath
+	reason string
+
+// -------------------------------------------------------------- DiagnosticSink
+
+class DiagnosticSink // one instance per parseDocument() run; every parser class writes here
+
+	uses: none
+
+	state items Diagnostic[]
+
+	invariants:
+		#AppendOnly items only grow between constructor and drain()
+
+	constructor()
+
+	op report(diagnostic) -> void
+		effects:
+			~ appends the diagnostic; duplicates (same code and span) are appended only once
+
+	op drain() -> Diagnostic[]
+		steps:
+			~ return the items sorted by span (file, line, column), stable for equal spans
+			~ empty the internal list
+		effects:
+			~ clears items
+
+	op count(severity Severity) -> integer
+		guarantees purity
+
+// ------------------------------------------------------- TypeExpressionParser
+
+class TypeExpressionParser // text of a type -> TypeNode (§4, §5.2, §6.3, §14)
+
+	uses: DiagnosticSink
+
+	invariants:
+		#TextAlwaysKept every returned TypeNode.text equals the trimmed input, even on malformedTypeExpression
+
+	op parse(text, span Span) -> TypeNode
+		steps:
+			~ trim; strip a leading `deferred ` and remember it (deferred = true)
+			if text is TBD -> ~ return kind tbd
+			if text is object -> ~ return kind object
+			call .parseUnion(text)
+			~ on any failure: report malformedTypeExpression at span and return kind named with
+			~ the whole text as name — the linter will then find no such declaration
+		guarantees:
+			~ never throws; always returns a node
+		effects:
+			~ may report a diagnostic to the sink
+
+	fn parseUnion(text) -> TypeNode
+		steps:
+			call .splitTopLevel(text, '|')
+			if one part -> call .parsePostfix(part)
+			else -> ~ kind union with args = each part through parsePostfix
+		guarantees purity:
+			#UnionIsLoosest `|` binds looser than `[]` and generics; see PrecedenceRule for `->`
+
+	fn parsePostfix(text) -> TypeNode
+		steps:
+			~ while text ends with `[]`: wrap the inner result in kind array
+			call .parsePrimary(inner text)
+		guarantees purity
+
+	fn parsePrimary(text) -> TypeNode
+		steps:
+			if text starts with `fn(` -> call .parseFunction(text)
+			if text is wrapped in a single pair of parentheses -> call .parseUnion(inner text)
+			if text is a quoted string, a number, true or false -> ~ kind literal
+			~ otherwise: identifier optionally followed by `<`args`>` where args are split by
+			~ top-level commas and each parsed with parseUnion; kind named
+			~ Result<T, E> is an ordinary named type here — its two-argument shape and error
+			~ position are checked by the linter
+		guarantees purity
+
+	fn parseFunction(text) -> TypeNode
+		steps:
+			~ text between `fn(` and its matching `)` -> parameter types, split by top-level commas,
+			~ each may be `name Type` or `Type` (the name is dropped — a function type has no param dictionary)
+			~ text after `->` -> the return type via parseUnion, taken to the END of the input
+		guarantees purity:
+			#PrecedenceRule `fn() -> void | undefined` parses as a function returning `void | undefined`;
+			~ to union a function type with something else, wrap it: `(fn() -> void) | undefined`
+			~ (parser decision — spec v1 leaves this unspecified, see gaps note)
+
+	fn splitTopLevel(text, separator string) -> RawText[]
+		guarantees purity:
+			~ splits on the separator only when not inside <…>, (…), […] or a quoted string
+			~ parts are trimmed; an empty input yields an empty list
+		example:
+			~ splitTopLevel('Map<string, StyleId> | null', '|') -> ['Map<string, StyleId>', 'null']
+			~ splitTopLevel('a, Map<K, V>, c', ',') -> ['a', 'Map<K, V>', 'c']
+
+// --------------------------------------------------------------- HeaderParser
+
+class HeaderParser // header lines of members: state/prop/readonly, op/fn/when, lifecycle, accessors
+
+	uses: DiagnosticSink, TypeExpressionParser
+
+	op parseMember(text, span Span) -> MemberHeader | null
+		steps:
+			~ tokenise the first one or two words: an optional `static`, then the member keyword
+			if keyword is state, prop or readonly -> call .parseProperty(text, span)
+			if keyword is constructor, init or destructor -> call .parseLifecycle(text, span)
+			if keyword is get or set -> call .parseAccessor(text, span)
+			if keyword is op, fn or when -> call .parseOperation(text, span)
+			~ otherwise return null — the caller decides whether the line is a section, prose or unknownMember
+		guarantees:
+			~ null means "not a member header", never "malformed" — malformed headers still return
+			~ a MemberHeader (best effort) plus a diagnostic
+		effects:
+			~ may report malformedHeader / missingReturnType / malformedParameter
+
+	fn parseProperty(text, span Span) -> MemberHeader
+		steps:
+			~ `state|prop|readonly <name> <type text to end of line>`
+			call .parseTypeText(type text)
+			if the type text is empty -> ~ report malformedHeader, propertyType stays absent
+		effects:
+			~ may report a diagnostic
+
+	fn parseOperation(text, span Span) -> MemberHeader
+		steps:
+			~ `[static] op|fn|when <name>` followed by either nothing (override, §15.2) or
+			~ `(<params>)` and, for op/fn, `-> <return type>`
+			if no `(` follows the name -> ~ isOverride = true, params empty, no return type
+			else
+				call .parseParams(text between the outer parentheses, span)
+				if kind is op or fn and no `->` follows -> ~ report missingReturnType
+				if `->` follows -> call .parseTypeText(text after ->)
+			if kind is when and a `->` is present -> ~ report malformedHeader (handlers declare no return type, §17)
+		guarantees:
+			~ `static` is accepted before op and fn only; `static when` reports malformedHeader
+		effects:
+			~ may report diagnostics
+		example:
+			~ parseOperation('static fn doSth() -> void') -> {kind fn, name doSth, isStatic true, params [], returnType void}
+			~ parseOperation('op add') -> {kind op, name add, isOverride true}
+			~ parseOperation('when AddedToCart(item, event)') -> {kind when, name AddedToCart, params [item, event] (nameOnly)}
+
+	fn parseLifecycle(text, span Span) -> MemberHeader
+		steps:
+			~ constructor(<params>) and init(<params>) -> parseParams; destructor() must have an empty list
+			if a `->` is present -> ~ report malformedHeader (lifecycle members define no return type, §10)
+		effects:
+			~ may report diagnostics
+
+	fn parseAccessor(text, span Span) -> MemberHeader
+		steps:
+			~ get() takes no parameters; set(value) takes exactly the single bare name `value` (§9.1)
+			~ anything else -> malformedHeader, but the accessor is still returned
+		effects:
+			~ may report diagnostics
+
+	fn parseParams(text, span Span) -> Parameter[]
+		steps:
+			call TypeExpressionParser.splitTopLevel(text, ',')
+			~ each part through parseParameter
+		guarantees:
+			~ an empty text yields an empty list
+		effects:
+			~ may report diagnostics via parseParameter
+
+	fn parseParameter(text, span Span) -> Parameter
+		steps:
+			~ split on the first top-level ` = ` into head and default (withDefault when present)
+			~ head with one token: typeOnly when the token is a builtin type name (integer, float, string,
+			~ bool, void, object) or starts with an uppercase letter, otherwise nameOnly — a syntactic
+			~ heuristic; the linter reclassifies against the param dictionary (see gaps note)
+			~ head with two or more tokens: first token is the name, the rest is the type text
+			~ head that is empty or whose name is not an Identifier -> report malformedParameter
+		guarantees:
+			~ the default text is stored verbatim, including TBD
+		effects:
+			~ may report a diagnostic
+		example:
+			~ parseParameter('amount ItemAmount = 30') -> {form withDefault, name amount, type ItemAmount, default '30'}
+			~ parseParameter('ItemAmount') -> {form typeOnly, type ItemAmount}
+			~ parseParameter('itemAmount') -> {form nameOnly, name itemAmount}
+			~ parseParameter('handler fn() -> void') -> {form nameAndType, name handler, type fn() -> void}
+
+	fn parseTypeText(text, span Span) -> TypeNode
+		steps:
+			call TypeExpressionParser.parse(text, span)
+		effects:
+			~ delegates diagnostics to the type parser
+
+// ----------------------------------------------------------------- StepParser
+
+class StepParser // body lines of steps:/should:/requires:/guarantees:/effects:/example:/deprecated:/invariants:
+
+	uses: DiagnosticSink, TypeExpressionParser
+
+	invariants:
+		#ProseIsNeverAnError a line that matches no formal phrase is prose, whatever it contains
+
+	op parseLine(block, section SectionKind) -> StepLine
+		steps:
+			if block.line.kind is fence -> ~ kind fence, text without the backticks
+			if block.line.kind is prose -> ~ kind prose, text without the leading tilde
+			call .matchPhrase(block.line.text, section)
+			~ children: every child block through parseLine with the same section, in order
+			~ (if/else bodies and `on` handlers under a call live there; nesting under prose is
+			~ accepted and kept as-is — see gaps note)
+		guarantees:
+			~ labels are copied from the LogicalLine; the span is the block's line span
+		effects:
+			~ may report malformedStep
+
+	fn matchPhrase(text, section SectionKind) -> StepLine
+		steps:
+			~ decide by the leading word(s), then fill the kind-specific fields:
+			~ `call` -> target/method/arguments from `call [self|<dep>].<method>(<args>)`;
+			~   `call .m()` gives target '' (leading dot); missing parentheses is allowed and
+			~   leaves arguments absent (take4 lab uses `call .register with the union of …`)
+			~ `convert <x> to <Type>` -> target x, typeName via TypeExpressionParser
+			~ `if <cond> -> <action>` -> ifAction; `if <cond>` -> if; the condition is kept raw
+			~ `else` -> else (a bare word; `else -> <action>` is also accepted as ifAction with empty condition)
+			~ `throw <X>` -> throw, target X
+			~ `emit <E>(<payload>)` -> emit, target E, arguments payload
+			~ `return err <X>` -> returnErr, target X
+			~ `on <X> -> <action>` / `on error -> <action>` -> on, target X or 'error', action
+			~ `transition to <state>` -> transition, stateName (rest of line, may contain spaces)
+			~ `super(...)` -> superCall; `super.<m>(<args>)` -> superMethod
+			~ `state is <name>` -> prose with stateIs set — accepted in every section, the linter
+			~   restricts it to requires: (§16)
+			~ anything else -> prose (kind prose, without tilde); in strict mode report
+			~   proseWithoutTilde as info when the section is steps
+			~ a formal keyword whose remainder does not fit (e.g. `throw` alone, `on X` without `->`)
+			~ -> report malformedStep and return the line as prose
+		guarantees:
+			~ the same text always yields the same StepLine
+		effects:
+			~ may report malformedStep / proseWithoutTilde
+		example:
+			~ matchPhrase('call self.validateItemId(item.id)') -> {kind call, target self, method validateItemId, arguments 'item.id'}
+			~ matchPhrase('if increased amount > 999 -> throw TooMuch') -> {kind ifAction, condition 'increased amount > 999', action 'throw TooMuch'}
+			~ matchPhrase('on ConnectionError -> return err DodatkowyBlad') -> {kind on, target ConnectionError, action 'return err DodatkowyBlad'}
+			~ matchPhrase('transition to logged in') -> {kind transition, stateName 'logged in'}
+			~ matchPhrase('increase amount in cart') -> {kind prose}
+
+// --------------------------------------------------------------------- Parser
+
+class Parser // one file -> Document; the public entry point of the syntactic layer
+
+	uses: DiagnosticSink, Lexer, BlockBuilder, TypeExpressionParser, HeaderParser, StepParser
+
+	state strictMode bool // also report proseWithoutTilde and other info-level advice
+
+	invariants:
+		#NeverThrows parseDocument returns a Document for every input string
+		#DeclarationOrder Document.declarations follows source order; so do members and sections
+
+	constructor(strict bool = false)
+		should:
+			~ store strict in strictMode
+
+	op parseDocument(source, file) -> Document
+		steps:
+			call Lexer.scan(source, file)
+				on EmptyPath -> throw EmptyPath   // a caller bug, not a spec problem — not turned into a diagnostic
+			call BlockBuilder.build(lines)
+			call .checkIndent(lines)
+			~ referenceLang = DEFAULT_REFERENCE_LANG
+			~ for each top-level block: call .parseTopLevel(block); a returned declaration is appended
+			~ collect DiagnosticSink.drain() into Document.diagnostics
+		throws: EmptyPath
+		guarantees:
+			~ Document.lines is exactly Lexer.scan's output
+			~ a `reference lang` directive anywhere in the file sets Document.referenceLang;
+			~ a second one reports duplicateReferenceLang and is ignored
+		effects:
+			~ none outside the returned Document and the (drained) sink
+
+	fn checkIndent(lines) -> void
+		should:
+			~ report mixedIndentation once per file when a line's leading whitespace uses the other
+			~ unit than the detected one; report inconsistentIndent per line when the depth is not
+			~ a whole multiple of the unit; report unexpectedIndent when a block is nested more than
+			~ one level deeper than its parent
+		effects:
+			~ reports diagnostics
+
+	fn parseTopLevel(block) -> Declaration | null
+		steps:
+			~ decide by the first word of block.line.text:
+			if `reference` -> call .parseReferenceLang(block)
+			if bus, channel or event -> call .parseMessaging(block)
+			if type -> call .parseType(block)
+			if enum -> call .parseEnum(block)
+			if struct or error -> call .parseFields(block)
+			if const or param -> call .parseBinding(block)
+			if class, api, component, executable or interface -> call .parseComponent(block)
+			~ a `->` line surviving BlockBuilder.glueContinuations -> report danglingContinuation, return null
+			~ prose or fence at top level -> kept only in Document.lines, return null (not a diagnostic)
+			~ anything else -> report unknownTopLevel, return null; the block's children are skipped
+		guarantees:
+			~ every recognised keyword yields a Declaration even when its header is malformed
+		effects:
+			~ reports diagnostics
+
+	fn parseReferenceLang(block) -> Declaration
+		steps:
+			~ `reference lang <LangName>`; missing name -> malformedDeclaration
+		effects:
+			~ may report a diagnostic
+
+	fn parseMessaging(block) -> Declaration
+		steps:
+			~ `bus <Name>`; `channel <name> <EnvelopeType> over <bus>`; `event <Name> <PayloadType> via <channel>`
+			~ the type text is everything between the name and the `over`/`via` word (a union is legal)
+			~ missing pieces -> malformedDeclaration, the declaration keeps whatever parsed
+		effects:
+			~ may report a diagnostic
+
+	fn parseType(block) -> Declaration
+		steps:
+			~ `type <Name> <base type text>` -> baseType via TypeExpressionParser (TBD allowed)
+			~ each child block: `<constraintName> <argument to end of line>` -> Constraint;
+			~ prose children -> description; a child with a single word -> malformedConstraint
+		guarantees:
+			~ the constraint catalogue (minLen, regexp, …) is not validated here — unknown names pass through
+		effects:
+			~ may report diagnostics
+
+	fn parseEnum(block) -> Declaration
+		steps:
+			~ `enum <Name> <base type> [<inline members>]`
+			~ inline members (single-line form, §5.3): split by top-level commas, each `name = value`;
+			~ quotes around a string value are stripped; a part without `=` -> malformedEnumMember
+			~ child blocks (multi-line form): `name = value` -> both; `name value words…` -> the first
+			~ word is the name and the rest is the value; `name` alone -> value = name
+			~ (`=` is therefore optional in both string and integer multi-line enums — parser
+			~ decision on spec Appendix B.1)
+			~ a child whose first word is not an Identifier -> malformedEnumMember
+		effects:
+			~ may report diagnostics
+		example:
+			~ enum Status string / ready gotowe / waiting oczekuje na uruchomienie
+			~ -> members [{ready, 'gotowe'}, {waiting, 'oczekuje na uruchomienie'}]
+			~ enum Location string gdynia = 'Gdynia', london = 'London' -> [{gdynia, 'Gdynia'}, {london, 'London'}]
+
+	fn parseFields(block) -> Declaration
+		steps:
+			~ `struct <Name>` or `error <Name>`; children are fields or prose
+			~ field: `<name>[?] <type text> [= <default>]` — the type text runs to the top-level ` = `
+			~ or the end of the line; the type goes through TypeExpressionParser
+			~ prose children -> description (the whole body of an error may be prose, §6.1)
+			~ a code child that does not parse -> malformedStructField
+		effects:
+			~ may report diagnostics
+		example:
+			~ 'addDecorativeRibbon? bool = false' -> {name addDecorativeRibbon, optional true, type bool, default 'false'}
+			~ 'dismissHandler fn() -> void | undefined' -> {name dismissHandler, type function(returns void | undefined)}
+
+	fn parseBinding(block) -> Declaration
+		steps:
+			~ `const <NAME> <type text> = <value>` -> baseType, value (verbatim); missing `=` -> malformedDeclaration
+			~ `param <name> <type text>` -> baseType; children of either are prose only (description)
+		effects:
+			~ may report diagnostics
+
+	fn parseComponent(block) -> Declaration
+		steps:
+			~ `<kind> <Name> [extends X] [implements A, B] [satisfies C]` in any order, each at most once
+			~ a relation keyword without a target -> malformedDeclaration
+			call .parseComponentBody(block, declaration)
+		effects:
+			~ may report diagnostics
+
+	fn parseComponentBody(block, declaration Declaration) -> void
+		steps:
+			~ for each child block, in order:
+			call .parseSectionHeader(child.line.text)
+			if it is a section of kind uses, listens, states or invariants
+				call .parseSectionBody(child, section)
+				~ append to declaration.sections
+			else
+				if it is any other section -> ~ report sectionOutsideMember, skip the block
+				else
+					call HeaderParser.parseMember(child.line.text, child.line.span)
+					if a MemberHeader came back
+						call .parseMemberBody(child, header)
+						~ append the Member; get/set accessors nest under the preceding prop/readonly
+						~ (an accessor without a preceding property -> unknownMember)
+					else
+						if the line is prose or fence -> ~ append to declaration.description
+						else -> ~ report unknownMember, skip the block
+		effects:
+			~ mutates the declaration being built; reports diagnostics
+
+	fn parseMemberBody(block, header MemberHeader) -> Member
+		steps:
+			~ for each child block:
+			call .parseSectionHeader(child.line.text)
+			if it is a section
+				if kind is uses, listens, states or invariants -> ~ report sectionOutsideMember, skip
+				else -> call .parseSectionBody(child, section)
+			else
+				if header.kind is prop or readonly and the child is get()/set(value)
+					call HeaderParser.parseMember(child.line.text, child.line.span)
+					call .parseMemberBody(child, accessor header)
+					~ append to accessors
+				else
+					if the child is prose or fence -> ~ treat as an implicit `should:` line (forgiving)
+					else -> ~ report unknownMember, skip
+		guarantees:
+			~ sections keep source order; a repeated section kind (two `steps:` blocks) is kept as
+			~ two Section entries — merging or flagging is the linter's decision
+		effects:
+			~ reports diagnostics
+
+	fn parseSectionHeader(text) -> Section | null
+		steps:
+			~ a section header is: <sectionword>[ <named guarantee>][:[ <inline text>]] and nothing else
+			~ where sectionword is one of SectionKind; the named guarantee is allowed after
+			~ `guarantees` only, with or without a colon (`guarantees purity`, `guarantees idempotency:`)
+			~ `guarantees <other word>` -> report malformedNamedGuarantee, section still returned
+			~ a first word that ends with `:` but is not a SectionKind -> report unknownSection, return null
+			~ (the caller then treats the line as prose or unknownMember)
+			~ inline text after the colon -> Section.inline; for throws/emits/uses/listens it is
+			~ also split on commas into names (`none` -> noneDeclared = true, names empty)
+		guarantees:
+			~ null when the line is not shaped like a section header
+		effects:
+			~ may report unknownSection / malformedNamedGuarantee
+		example:
+			~ parseSectionHeader('throws: TooMuch') -> {kind throws, inline 'TooMuch', names [TooMuch]}
+			~ parseSectionHeader('guarantees purity') -> {kind guarantees, named purity}
+			~ parseSectionHeader('should: do fn stuff') -> {kind should, inline 'do fn stuff'}
+			~ parseSectionHeader('uses: none') -> {kind uses, noneDeclared true}
+			~ parseSectionHeader('steps this is prose') -> null
+
+	fn parseSectionBody(block, section Section) -> Section
+		steps:
+			if kind is states -> ~ each child line through parseTransitions; nested children ignored
+			if kind is throws, emits, uses or listens -> ~ each child line is a comma-separated list of
+				~ identifiers appended to names (multi-line form of the list); anything else -> malformedStep
+			else
+				~ each child block through StepParser.parseLine(child, kind) -> lines
+				~ an inline text on the header (`should: do fn stuff`) becomes the first StepLine
+		effects:
+			~ reports diagnostics
+
+	fn parseTransitions(text, span Span) -> Transition[]
+		steps:
+			~ split the line on `->`; trim each part; a chain of n names yields n-1 transitions
+			~ fewer than two parts, or an empty part -> report malformedTransition, return an empty list
+		guarantees:
+			~ state names keep their inner spaces (`logged in`)
+		effects:
+			~ may report malformedTransition
+		example:
+			~ parseTransitions('logged in -> anonymous -> logged in') -> [{logged in -> anonymous}, {anonymous -> logged in}]
+
+// ------------------------------------------------------------------ SpecLoader
+
+component FileSystem // stub: whatever the host provides; the real contract is out of scope here
+	op listFiles(root, extension string) -> deferred FilePath[]
+		throws: IoFailure
+	op readTextFile(path) -> deferred string
+		throws: IoFailure
+
+class SpecLoader // §2: all .hhhop files in a directory and its subdirectories, read together
+
+	uses: FileSystem, Parser
+
+	constructor(strict bool = false)
+		should:
+			~ construct the Parser with the same strict flag
+
+	op load(root) -> deferred Specification
+		throws: UnreadableRoot
+		steps:
+			call FileSystem.listFiles(root, '.hhhop')
+				on IoFailure -> throw UnreadableRoot
+			~ sort the paths lexicographically by their path relative to root (deterministic order
+			~ regardless of the file system's listing order)
+			~ for each path:
+				call FileSystem.readTextFile(path)
+					on IoFailure -> ~ append a Document with no declarations and a single unreadableFile
+					~ diagnostic (severity error, span at line 1 column 1), then continue with the next path
+				call Parser.parseDocument(source, path)
+			~ Specification.diagnostics = concatenation of every Document.diagnostics in path order
+		guarantees:
+			~ an empty directory yields a Specification with zero documents and zero diagnostics
+			~ subdirectories are searched recursively; symbolic links are not followed
+		effects:
+			~ reads the file system; no writes
+
+// ------------------------------------------------------ language gaps (notes)
+// Things that could not be written in hhhop v1 while specifying its own parser.
+// Each is a candidate for a new construct or for a ruling in the spec.
+//
+// 1. Recursive structs. Block.children Block[], TypeNode.args TypeNode[],
+//    StepLine.children StepLine[] — an AST is inherently recursive and v1 says
+//    nothing about a struct referencing itself. Assumed legal (TypeScript allows
+//    it); the spec should say so explicitly.
+// 2. Sum types / tagged unions. TypeNode, StepLine, Declaration are "kind enum +
+//    a bag of optional fields meaningful per kind" (prose-guarded). The same gap
+//    take4-console hit with CursorBlink.onMs, but here it is the dominant shape.
+//    A `variant` construct (or `struct X when kind is call` blocks) would make
+//    the AST self-checking.
+// 3. Loops in steps. §13 has if/else but no `for each …` phrase. Written as
+//    prose (`~ for each physical line:`) with formal steps nested under it —
+//    nesting under a prose line is unspecified in v1; the parser above accepts it.
+// 4. Composite constants. Keyword catalogues (`const SECTION_KEYWORDS string[] =
+//    [...]`) have no literal syntax in v1 (§5.5 shows only an integer); they were
+//    turned into enums (SectionKind, StepKind, …), which happens to be better,
+//    but a list constant is still not expressible.
+// 5. Free functions. splitTopLevel is a utility, not a method — attached to
+//    TypeExpressionParser for lack of a module-level `fn` (already noted in
+//    take4-console).
+// 6. Nullable returns. `parseMember(...) -> MemberHeader | null` and
+//    `parseTopLevel(...) -> Declaration | null` fall back to a reference-lang
+//    union; `?` is defined for struct fields only (§5.4).
+// 7. Precedence of `|` vs `->` in type text is unspecified in v1; the parser
+//    picks a rule (PrecedenceRule in TypeExpressionParser.parseFunction). The
+//    spec should ratify or overrule it.
+// 8. `//` inside prose. §3.2 makes `//` an unconditional comment start, so
+//    `~ see http://example.com` loses its URL. Either the spec allows `//` inside
+//    prose/strings/regexps (as the lexer above already assumes for regexps and
+//    strings), or authors must know to avoid it.
+// 9. Multi-line fences. §3.4 says "enclosed in triple backticks" without
+//    saying whether a fence may span lines; the lexer treats an unclosed fence as
+//    unterminatedFence. Needs a ruling.
+// 10. Type-only vs name-only parameter form (§11.3 forms 2 and 3) is not
+//     decidable syntactically — `fn f(item)` vs `fn f(Item)`. The parser uses a
+//     case/builtin heuristic; the language could require the type-only form to
+//     be spelled differently (e.g. `_ Item`) or accept the heuristic as the rule.
+// 11. Param dictionary scoping across files. lexer.hhhop declares `param file`,
+//     parser.hhhop reuses it: v1's whole-directory model (§2) suggests one shared
+//     dictionary, but redeclaration in another file — error, shadowing, or merge —
+//     is unspecified. Assumed one shared dictionary, redeclaration avoided.
+// 12. Diagnostics from private helpers. There is no way to say "this fn appends
+//     to the run's diagnostic list" other than modelling the sink as a component
+//     in `uses:` — fine, but every helper then carries an `effects:` line about it.
+//     A named guarantee like `guarantees reports:` could shorten that.
+// 13. Ordering and cardinality of sections. Nothing in v1 says whether two
+//     `steps:` blocks under one op are an error, or whether section order matters;
+//     the parser keeps duplicates and order and leaves the ruling to the linter.
+// 14. Copy vs reference of a returned value is not expressible; `guarantees
+//     purity` does not cover it. Purity speaks about the effects of the *call*;
+//     whether the caller gets a fresh copy it may mutate, or a live view of
+//     internal state, is a separate axis — take4-console already has two pure
+//     ops with opposite semantics (Region.getSize returns a copy, getChars a
+//     live view), both stated in prose only. Here: DiagnosticSink.drain()
+//     returns a fresh list (and is not pure), Document.lines is "exactly
+//     Lexer.scan's output" — same list or a copy? Unstated. The mirror question
+//     exists for parameters: does the operation retain the passed object or copy
+//     it (StyleRegistry.register "appends a copy of attrs" — prose again).
+//     Candidate: extend the named-guarantee catalogue (§12.2) with `copy` and
+//     `view` (`guarantees purity, copy`), which the linter can check (noise on
+//     primitive returns, meaningless on `api` where serialisation copies anyway,
+//     `view` combined with mutating `effects:` on the same collection is
+//     suspicious). `-> readonly T[]` borrowed from TS would say "do not mutate"
+//     but not "live vs snapshot", so it complements rather than replaces this.

@@ -1,0 +1,347 @@
+// hhhop specification of the hhhop parser — part 1 of 3: shared types and the AST.
+//
+// The three files in this directory (ast.hhhop, lexer.hhhop, parser.hhhop) are read
+// together as one specification (spec §2, whole-directory model). This is a
+// dogfooding exercise: the language describes the tool that reads the language.
+// Language gaps met while writing are collected at the bottom of parser.hhhop.
+//
+// Scope of the parser: text in -> AST + syntactic diagnostics out. Semantic rules
+// from spec §18 (undeclared types, name collisions, throws/emits bookkeeping,
+// deferred propagation, api restrictions) belong to a separate linter that walks
+// the AST produced here; they are deliberately NOT part of this contract.
+//
+// Design principles of the parser, mirroring the language's own (§1):
+//   - forgiving: it never gives up on a file — every problem becomes a Diagnostic
+//     and parsing continues with the next line/block;
+//   - lossless: every input line is retained (raw text + span) so downstream tools
+//     (linter, formatter, docs generator, tree-sitter replacement) never need to
+//     re-read the source;
+//   - positional TBD: `TBD` anywhere is a legal placeholder, never a diagnostic (§3.6).
+
+reference lang TypeScript
+
+// ------------------------------------------------------------- scalar types
+
+type FilePath string
+	minLen 1
+
+type LineNumber integer // 1-based
+	min 1
+
+type ColumnNumber integer // 1-based, counted in characters (not bytes)
+	min 1
+
+type IndentDepth integer // nesting level, 0 = top level; unit (tab / N spaces) is detected per file
+	min 0
+
+type Identifier string // names of declarations, members, params
+	regexp /^[A-Za-z_][A-Za-z0-9_]*$/
+
+type LabelName string // the Name in #Name (§3.5), stored without the hash
+	regexp /^[A-Za-z_][A-Za-z0-9_]*$/
+
+type StateName string // state-machine state; may contain spaces (§16)
+	minLen 1
+
+type RawText string // verbatim source fragment; may be empty
+
+type LangName string // value of `reference lang` (§4)
+	minLen 1
+
+const DEFAULT_REFERENCE_LANG LangName = 'TypeScript'
+
+// -------------------------------------------------------- positions and spans
+
+struct Position
+	line LineNumber
+	column ColumnNumber
+
+struct Span
+	file FilePath
+	start Position
+	end Position // inclusive; for a whole line, end.column is the last character
+
+// ---------------------------------------------------------------- diagnostics
+
+enum Severity string
+	error
+	warning
+	info
+
+enum DiagnosticCode string // syntactic diagnostics only — the parser's whole vocabulary
+	mixedIndentation        both tabs and spaces used for indentation in one file
+	inconsistentIndent      indent depth is not a whole multiple of the detected unit
+	unexpectedIndent        a line is indented deeper than its parent allows
+	danglingContinuation    a `->` continuation line with no header to continue
+	unterminatedFence       a ``` fence opened and not closed on the same line
+	unknownTopLevel         a top-level line that is not a declaration keyword
+	malformedDeclaration    declaration keyword present but the header does not parse
+	duplicateReferenceLang  more than one `reference lang` directive
+	unknownMember           a component-body line that is neither member, section nor prose
+	malformedHeader         op/fn/when/constructor header does not parse
+	missingReturnType       header has parameters but no `->` (spec §11.3 rule, syntactic part)
+	malformedParameter      a parameter that fits none of the four forms of §11.3
+	malformedTypeExpression type text does not parse as a type expression
+	unknownSection          a section-like line (`word:`) with an unknown section name
+	sectionOutsideMember    a contract section at a level where it is not allowed
+	malformedNamedGuarantee `guarantees X` where X is not a known named guarantee
+	malformedConstraint     a `type` body line that is not `<name> <argument>`
+	malformedEnumMember     an enum member that fits none of the forms of §5.3
+	malformedStructField    a struct field that does not parse
+	malformedTransition     a `states:` line without `->` or with an empty state name
+	malformedStep           a formal step phrase recognised by its first word but not parseable
+	proseWithoutTilde       a body line treated as prose although it lacks `~` (strict mode only)
+	unreadableFile          SpecLoader could not read a listed .hhhop file; the file is skipped
+
+struct Diagnostic
+	severity Severity
+	code DiagnosticCode
+	message string // human-readable, English, one sentence
+	span Span
+	hint? string   // optional "did you mean" / how to fix
+
+// -------------------------------------------------------- lexical layer output
+
+enum LineKind string
+	blank      only whitespace (or nothing) after removing the comment
+	comment    the line is a comment only
+	prose      starts with `~` after indentation
+	fence      starts with ``` after indentation
+	code       anything else — a keyword line, a header, a step phrase
+
+enum IndentUnit string
+	unknown  no indented line seen yet
+	tab
+	spaces
+
+struct LogicalLine
+	file FilePath
+	number LineNumber
+	indent IndentDepth
+	kind LineKind
+	text RawText        // content after indentation, before the trailing comment, right-trimmed
+	comment? RawText    // text after `//`, without the slashes, when present
+	labels LabelName[]  // every #Name found in text, in order of appearance (may be empty)
+	raw RawText         // the whole line exactly as read, without the line terminator
+	span Span
+
+struct Block // indentation tree node: a line and the more-indented lines it owns (§3.1)
+	line LogicalLine
+	children Block[] // see gaps note: recursive struct
+	continuation RawText[] // `->` continuation lines already glued to line.text; kept for spans
+
+// ------------------------------------------------------------ type expressions
+
+enum TypeNodeKind string
+	named      Identifier, possibly qualified with generic args: Map<K, V>, Result<T, E>, Item
+	union      A | B | C
+	array      T[]
+	function   fn(params) -> T
+	literal    true, 'text', 42 — literal types of the reference language
+	tbd        the TBD placeholder in type position
+	object     the bare word `object` (untyped, see spec §12 examples)
+
+struct TypeNode // recursive; fields other than kind/text are meaningful per kind (prose-guarded)
+	kind TypeNodeKind
+	text RawText        // the exact source slice, always present — tools may ignore the tree
+	name? Identifier    // kind named: the head identifier
+	args TypeNode[]     // kind named: generic arguments; kind union: alternatives; kind function: parameter types
+	element? TypeNode   // kind array: the element type
+	returns? TypeNode   // kind function: the return type
+	deferred bool       // true only at return-type position when prefixed with `deferred` (§14)
+
+// ------------------------------------------------------------------- headers
+
+enum ParamForm string
+	nameAndType   amount ItemAmount
+	nameOnly      itemAmount              (type from the param dictionary, §5.6)
+	typeOnly      ItemAmount              (positional, §11.3 form 3)
+	withDefault   amount ItemAmount = 30  (optional parameter, §11.3 form 4)
+
+struct Parameter
+	form ParamForm
+	name? Identifier   // absent for typeOnly
+	type? TypeNode     // absent for nameOnly
+	default? RawText   // withDefault: the literal after `=`, verbatim (may be TBD)
+	span Span
+
+enum MemberKind string
+	state
+	prop
+	readonly
+	constructor
+	init
+	destructor
+	op
+	fn
+	when
+	get          accessor under prop/readonly (§9.1)
+	set          accessor under prop/readonly (§9.1)
+
+struct MemberHeader
+	kind MemberKind
+	name? Identifier      // absent for constructor/init/destructor/get/set
+	isStatic bool         // `static` prefix (§11.2)
+	isOverride bool       // op/fn header with neither parameter list nor return type (§15.2)
+	params Parameter[]    // empty when isOverride or the kind takes none
+	returnType? TypeNode  // absent for constructor/init/destructor/get/set/when and overrides
+	propertyType? TypeNode // state/prop/readonly only
+	span Span
+
+// ------------------------------------------------------------------ sections
+
+enum SectionKind string
+	requires
+	guarantees
+	effects
+	steps
+	should
+	example
+	deprecated
+	throws
+	emits
+	uses         component level (§8.2)
+	listens      component level (§17)
+	states       component level (§16)
+	invariants   component level (§12.8)
+
+enum NamedGuarantee string // §12.2
+	purity
+	idempotency
+
+enum StepKind string // §13 vocabulary; anything else is prose
+	call          call self.method(args) / call .method(args) / call dep.method(args)
+	convert       convert x to Type
+	if            if <condition>, body in children
+	ifAction      if <condition> -> <action>
+	else          else, body in children
+	throw         throw X
+	emit          emit E(payload)
+	returnErr     return err X
+	on            on X -> <action> (handler of the preceding call)
+	transition    transition to <state>
+	superCall     super(...)
+	superMethod   super.method(args)
+	prose         free text, with or without leading ~
+	fence         ```reference-language fragment```
+
+struct StepLine // one line of steps:/should:/requires:/... — recursive through children
+	kind StepKind
+	text RawText          // the line text without indentation and comment
+	labels LabelName[]
+	target? Identifier    // call: receiver (`self`, empty for leading dot, or a dependency name); on: error name; throw: error name; emit: event name; returnErr: error name; convert: value name
+	method? Identifier    // call / superMethod: the method name
+	arguments? RawText    // call/emit/superMethod: text between the parentheses, verbatim
+	condition? RawText    // if / ifAction: text after `if`; may itself start with ~ (prose condition)
+	action? RawText       // ifAction / on: text after `->`
+	stateName? StateName  // transition: the target state
+	typeName? TypeNode    // convert: the target type
+	stateIs? StateName    // requires-only formal phrase `state is <name>` (§16), stored here to keep one line type
+	children StepLine[]   // nested lines: if/else bodies, on-handlers under a call
+	span Span
+
+struct Section
+	kind SectionKind
+	named? NamedGuarantee   // guarantees purity / guarantees idempotency
+	inline? RawText         // text after the colon on the same line (throws: TooMuch, uses: none, should: do fn stuff)
+	lines StepLine[]        // body lines; for throws:/emits:/uses:/listens: the inline text is also split into `names`
+	names Identifier[]      // throws/emits/uses/listens: comma-separated identifiers; `none` yields an empty list with noneDeclared = true
+	noneDeclared bool       // `uses: none`
+	transitions Transition[] // states: only
+	span Span
+
+struct Transition // §16, one arrow of a chain; `a -> b -> c` yields two transitions
+	from StateName
+	to StateName
+	span Span
+
+// ---------------------------------------------------------------- declarations
+
+enum DeclarationKind string
+	referenceLang
+	bus
+	channel
+	event
+	type
+	enum
+	struct
+	const
+	param
+	error
+	class
+	api
+	component
+	executable
+	interface
+
+enum ComponentRelation string // §15.1
+	extends
+	implements
+	satisfies
+
+struct Relation
+	relation ComponentRelation
+	target Identifier
+
+struct Constraint // body line of a `type` declaration (§5.1): first word is the name, rest is the argument
+	name Identifier     // minLen, maxLen, startsWith, regexp, min, max — the parser does not validate the catalog
+	argument RawText    // e.g. `10`, `ITM`, `/[a-f0-9]+$/`
+	span Span
+
+struct EnumMember // §5.3
+	name Identifier
+	value RawText       // for the shorthand form equal to name; single-line string form: quotes stripped
+	span Span
+
+struct StructField // §5.4
+	name Identifier
+	optional bool       // `?` after the name
+	type TypeNode
+	default? RawText    // literal after `=`, verbatim
+	span Span
+
+struct Member // a component-body member with its contract sections
+	header MemberHeader
+	sections Section[]
+	accessors Member[]  // get()/set(value) under a prop/readonly, each with own sections
+	comment? RawText    // trailing comment on the header line, kept as documentation
+	span Span
+
+struct Declaration // one top-level item; fields beyond kind/name/span are meaningful per kind (prose-guarded)
+	kind DeclarationKind
+	name? Identifier          // absent for referenceLang
+	span Span
+	comment? RawText          // trailing comment on the header line
+	// referenceLang
+	lang? LangName
+	// type / enum / const / param / channel / event
+	baseType? TypeNode        // type: base; enum: string|integer; const/param: the type; channel: envelope; event: payload
+	// const
+	value? RawText            // const: literal after `=`, verbatim
+	// channel / event
+	over? Identifier          // channel: bus name
+	via? Identifier           // event: channel name
+	// type
+	constraints Constraint[]
+	// enum
+	enumMembers EnumMember[]
+	// struct / error (field-list body)
+	fields StructField[]
+	// error (prose body) / any declaration: prose lines directly under the header
+	description StepLine[]
+	// class / api / component / executable / interface
+	relations Relation[]
+	sections Section[]        // uses/listens/states/invariants
+	members Member[]
+
+struct Document // one .hhhop file
+	file FilePath
+	referenceLang LangName    // DEFAULT_REFERENCE_LANG when the directive is absent
+	declarations Declaration[]
+	diagnostics Diagnostic[]
+	lines LogicalLine[]       // the lossless layer
+
+struct Specification // §2: all documents of a directory tree, read together
+	root FilePath
+	documents Document[]
+	diagnostics Diagnostic[]  // concatenation of every document's diagnostics, in file order

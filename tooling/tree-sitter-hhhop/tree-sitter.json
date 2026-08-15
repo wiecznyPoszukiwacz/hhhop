@@ -1,0 +1,19 @@
+{
+  "grammars": [
+    {
+      "name": "hhhop",
+      "camelcase": "Hhhop",
+      "scope": "source.hhhop",
+      "path": ".",
+      "file-types": ["hhhop"],
+      "highlights": ["queries/highlights.scm"]
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Tree-sitter grammar for the hhhop specification language",
+    "authors": [{ "name": "hhhop project" }],
+    "links": { "repository": "https://git.iidy.app/arcymag/hhhop" }
+  }
+}

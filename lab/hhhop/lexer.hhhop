@@ -1,0 +1,143 @@
+// hhhop specification of the hhhop parser — part 2 of 3: the lexical layer.
+//
+// Two classes: Lexer turns file text into LogicalLine[] (spec §3), BlockBuilder
+// turns LogicalLine[] into the indentation tree Block[] (§3.1). Neither knows any
+// keyword — keywords are the parser's business (parser.hhhop). Types live in
+// ast.hhhop.
+
+reference lang TypeScript
+
+// ------------------------------------------------------------ param dictionary
+
+param source string       // full text of one .hhhop file
+param file FilePath
+param line LogicalLine
+param lines LogicalLine[]
+param raw RawText          // one physical line without its terminator
+param text RawText
+
+// -------------------------------------------------------------------- errors
+
+error EmptyPath
+	~ raised when a file path is empty — the only way the lexical layer refuses input
+
+// --------------------------------------------------------------------- Lexer
+
+class Lexer // physical lines -> LogicalLine[]; stateless between scan() calls
+
+	uses: none
+
+	invariants:
+		#Lossless for every input line exactly one LogicalLine is produced, in source order,
+		~ and its raw field is byte-identical to the input line
+		#NoThrowOnContent scan() never throws for any file content — only for an empty path
+
+	op scan(source, file) -> LogicalLine[]
+		throws: EmptyPath
+		requires:
+			~ source is decoded text (UTF-8 already applied); a BOM, if present, is skipped
+		steps:
+			if file is empty -> throw EmptyPath
+			~ split source on \n; a trailing \r belongs to the terminator, not to the line
+			~ number lines from 1
+			call .detectIndentUnit(physical)
+			~ for each physical line:
+				call .measureIndent(raw)
+				call .splitComment(raw without indentation)
+				call .extractLabels(text)
+				call .classify(text)
+				~ assemble the LogicalLine with a Span covering the whole physical line
+		guarantees:
+			~ an empty source yields an empty list, not a diagnostic
+			~ the result is independent of platform line terminators (\n, \r\n)
+		effects:
+			~ none — pure with respect to the file system; allocates the result
+		example:
+			~ scan('class Foo\n\tuses: none // no deps\n', 'a.hhhop') ->
+			~ [ {number 1, indent 0, kind code, text 'class Foo', labels []},
+			~   {number 2, indent 1, kind code, text 'uses: none', comment ' no deps'} ]
+
+	fn measureIndent(raw) -> IndentDepth
+		guarantees purity:
+			~ counts leading tabs when the file's unit is tab, leading spaces / unit width when spaces
+			~ blank and comment-only lines report indent 0 regardless of their whitespace
+		example:
+			~ measureIndent('\t\top add') -> 2   // unit tab
+			~ measureIndent('    op add') -> 1  // unit 4 spaces
+
+	fn detectIndentUnit(physical RawText[]) -> IndentUnit
+		guarantees purity:
+			#FirstIndentWins the unit is decided by the first non-blank line that starts with whitespace:
+			~ a tab gives tab, spaces give spaces with the width equal to that first run
+			~ unknown when no line is indented at all (a file of top-level one-liners)
+		should:
+			~ mixed indentation later in the file is NOT decided here — measureIndent reports the
+			~ depth under the detected unit and the parser raises mixedIndentation / inconsistentIndent
+			~ when a line does not fit (see Parser.checkIndent in parser.hhhop)
+
+	fn splitComment(text) -> RawText
+		guarantees purity:
+			#CommentIsDoubleSlash a `//` starts a comment unless it sits inside a fence (```...```),
+			~ inside a regexp literal (/.../ preceded by whitespace, see spec §5.1), or inside a
+			~ quoted string ('...' or "...")
+			~ returns the text before the comment, right-trimmed; the comment text is stored separately
+		example:
+			~ splitComment("regexp /[a-f]+$/ // hex") -> "regexp /[a-f]+$/"
+			~ splitComment("~ see http://example.com") -> "~ see http:"   // known limitation, see gaps
+
+	fn extractLabels(text) -> LabelName[]
+		guarantees purity:
+			~ every `#Name` in text, anywhere in the line (§3.5), in order; the hash is not stored
+			~ a `#` inside a fence or a quoted string is not a label
+		example:
+			~ extractLabels("#ItemExists item.id exists in catalog") -> ['ItemExists']
+			~ extractLabels("call .foo() // see #Note") -> []   // comment already removed
+
+	fn classify(text) -> LineKind
+		guarantees purity:
+			~ empty after comment removal -> blank (or comment when a comment was present)
+			~ first character `~` -> prose; first three characters ``` -> fence; otherwise code
+		example:
+			~ classify('~ if returns true …') -> prose
+			~ classify('```id.startsWith("foo")```') -> fence
+			~ classify('op add(item object) -> bool') -> code
+
+// -------------------------------------------------------------- BlockBuilder
+
+class BlockBuilder // LogicalLine[] -> Block[] (indentation tree, §3.1)
+
+	uses: none
+
+	invariants:
+		#EveryLineOwned every non-blank, non-comment LogicalLine appears in exactly one Block
+		#OrderPreserved a pre-order walk of the result visits lines in ascending number
+
+	op build(lines) -> Block[]
+		steps:
+			~ drop blank and comment-only lines (their text is still available in Document.lines)
+			call .glueContinuations(lines)
+			~ maintain a stack of open blocks keyed by indent depth
+			~ for each line: a deeper indent nests under the top of the stack; an equal indent
+			~ closes the top and becomes its sibling; a shallower indent pops until a shallower
+			~ or equal block is on top
+			~ a line indented by more than one level below its parent is still nested (forgiving),
+			~ the parser reports unexpectedIndent from the depth difference
+		guarantees:
+			~ the returned list contains only depth-0 blocks; everything else is reachable via children
+		effects:
+			~ none beyond allocating the result
+
+	fn glueContinuations(lines) -> LogicalLine[]
+		steps:
+			~ a code line whose text starts with `->` continues the previous code line:
+			~ its text is appended (with one space) to the previous line's text and it is
+			~ removed from the list; the previous line remembers it in Block.continuation
+			~ a `->` line with no previous code line at a shallower or equal depth is left in place
+			~ so the parser can report danglingContinuation
+		guarantees:
+			~ line numbering of the surviving lines is unchanged — spans still point at the source
+		example:
+			~ ['fn validate(login Login, password Password)', '\t-> deferred Result<true, InvalidCredentials>']
+			~ -> ['fn validate(login Login, password Password) -> deferred Result<true, InvalidCredentials>']
+		effects:
+			~ none beyond allocating the result

@@ -1,0 +1,8 @@
+{
+  "name": "tree-sitter-hhhop",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for the hhhop specification language",
+  "main": "bindings/node",
+  "license": "MIT",
+  "keywords": ["parser", "tree-sitter", "hhhop"]
+}

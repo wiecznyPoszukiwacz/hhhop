@@ -19,7 +19,11 @@ w języku docelowym dostarcza człowiek lub AI na jej podstawie.
   i `hhhop-spec-v1.html` (wersja do czytania w przeglądarce).
 - `lab/` — specyfikacje innych projektów spisane w hhhop; służą do testowania
   kompletności języka na realnym kodzie (co się nie dało zapisać → kandydat
-  na nową konstrukcję).
+  na nową konstrukcję). `lab/hhhop/` to specyfikacja parsera hhhop w hhhop
+  (dogfooding) wraz z listą luk języka i notatnikiem `TODO.md`.
+- `tooling/` — narzędzia: `hhhop-cli/` (parser + linter + CLI `hhhop check|dump|report`
+  w TypeScript, implementacja `lab/hhhop/`) i `tree-sitter-hhhop/` (podświetlanie
+  składni w edytorach).
 - `archive/` — historyczne notatki recenzyjne z kolejnych iteracji języka
   (uwagi do słów kluczowych, listy braków i propozycji); ich treść została
   już wchłonięta do `first.hhhop`.
