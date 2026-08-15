@@ -10,16 +10,772 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   spec. Implementacja już istnieje (`tooling/hhhop-cli/src/linter/`), więc to
   odwrotny dogfooding: spisać w hhhop to, co kod już robi, i zobaczyć, czego język
   nie umie wyrazić (np. „reguła = funkcja nad całym AST”, katalog kodów diagnostyk).
-- [ ] Decyzja właściciela (do `first.hhhop`): luka 14 — `guarantees copy` /
-  `guarantees view` jako nowe named guarantees, czy `-> readonly T[]` z TS, czy
-  jedno i drugie.
+- [ ] **Luka 14 z `parser.hhhop` (copy vs view)** — problem: kontrakt operacji
+  zwracającej obiekt/kolekcję nie umie powiedzieć, czy wołający dostaje świeżą
+  kopię (własność, migawka, wolno mutować) czy żywy widok na stan komponentu (nie
+  mutować, odzwierciedla późniejsze zmiany); lustrzanie dla parametrów — czy
+  operacja mutuje/zatrzymuje przekazany obiekt. `purity` mówi o efektach
+  wywołania, nie o tożsamości wyniku. Dowody (wszystko prozą, różnymi słowami):
+  take4 `getSize()` „returns a copy”, `getChars()`/`getStyleIds()` „readonly view
+  of the live buffer”, `register(attrs)` „append a copy of attrs”; `parser.hhhop`
+  `drain()` świeża lista, `Document.lines is exactly Lexer.scan's output` — ta
+  sama lista czy kopia? Aliasing to najczęstsze źródło błędów implementora
+  (`return this.items` vs kopia), testy często nie łapią. Dla `api` (serializacja)
+  i prymitywów pytanie znika. Rozważane: named guarantees `copy`/`view` (+
+  `retains:` dla parametrów), `-> readonly T[]` z TS (mówi „nie mutuj”, nie mówi
+  „żywy vs migawka” — uzupełnia, nie zastępuje), tylko proza (niesprawdzalne).
+  **Decyzja właściciela (2026-08-15): informacja ma być w pobliżu parametrów
+  i typu zwracanego, nie w `guarantees`** — czytelniej dla człowieka:
+  (a) **`view` po `->`, przed typem**, gdy op zwraca widok: `op getChars() ->
+  view Char[]`; bez słowa = kopia / własność wołającego (domyślne, więc `copy`
+  nie potrzebuje słowa); z `deferred`: `-> deferred view Char[]` (kolejność do
+  ustalenia; sugestia: czas, potem tożsamość); (b) **`&` przy parametrze**, gdy
+  op mutuje parametr (konwencja C++/PHP „przez referencję”): `op fill(&buffer
+  Cell[], char)` — pozycja do ustalenia (sugestia: przed nazwą, bo dotyczy
+  parametru, nie typu). Uwaga: „mutuje” (`&`) to inna oś niż „zatrzymuje
+  referencję po wywołaniu” (callback, obiekt konfiguracji — `attachDismiss(handler)`);
+  to drugie zostaje prozą albo dostanie osobne słowo później. `readonly` w typie
+  (TS) — dopuszczalne verbatim jako uzupełnienie, bez reguł. Linter (notice/
+  warning, nigdy error): `view`/`&` na prymitywie lub `void` → notice; `view` na
+  `api` → notice; `view` + `effects:` mutujące tę samą kolekcję → warning;
+  strict: op zwracająca obiekt/kolekcję bez rozstrzygnięcia — nie zgłaszać
+  (domyślne = kopia jest rozstrzygnięciem). Skutki: §11 (nagłówek: `&` w §11.3
+  formy parametrów, `view` obok `deferred` w §14 lub nowy §11.x), §18,
+  `HeaderParser.parseParameter` (`&`), `TypeExpressionParser.parse` (`view` obok
+  `deferred`; pole `view bool` w `TypeNode` lub `MemberHeader`), `Parameter.byRef`
+  w `ast.hhhop`, linter (reguły wyżej), tree-sitter, przepisanie take4 (`getSize`
+  bez zmian = kopia, proza zbędna; `getChars`/`getStyleIds` → `-> view …`;
+  `register` — kopiuje = domyślne), `parser.hhhop` (`Document.lines` — rozstrzygnąć:
+  `view` na wynik `scan`), fixtures, luka 14 zamknięta.
+- [ ] **Luka 1 z `parser.hhhop` (rekurencyjne struktury)** — `Block.children Block[]`,
+  `TypeNode.args TypeNode[]`, `StepLine.children StepLine[]`: v1 nic nie mówi o
+  strukturze odwołującej się do siebie; przyjęto, że legalne (TS pozwala,
+  „przy wątpliwościach rozstrzyga TypeScript”). Do zrobienia: jedno zdanie w
+  §5.4 („a struct may reference itself, directly or through another type”),
+  linter — nic (undeclaredType już nie zgłasza własnej nazwy?) — sprawdzić
+  fixture z rekurencją; luka 1 zamknięta.
+- [ ] **Luka 2 z `parser.hhhop` + take4 (unie oznakowane / pola warunkowe)** —
+  `TypeNode`, `StepLine`, `Declaration` to „`kind` enum + worek opcjonalnych pól
+  znaczących per kind” pilnowany prozą; take4 `CursorBlink.onMs` „required only
+  when mode === custom” — pole warunkowe tylko jako `?` z prozą. Kandydaci:
+  konstrukcja `variant <Name>` z gałęziami po dyskryminatorze (`when kind is
+  call` / `case call:` + pola), albo `struct X` z blokami warunkowymi (`if kind
+  is call` jako sekcja pól), albo unia struktur `type StepLine CallLine |
+  IfLine | …` (już wyrażalna! — koszt: N struktur + wspólne pola powtórzone;
+  TS-owo poprawne). Do rozważenia, czy v2 potrzebuje nowej konstrukcji, czy
+  wystarczy zalecenie „unia struktur + wspólne pola przez … (brak `extends` dla
+  struct — kolejna mini-luka)”. AST parsera to naturalny test: po decyzji
+  przepisać `ast.hhhop` i zobaczyć, czy się czyta. Dziś tylko w „Pomysłach”.
+- [ ] **Domyślne wartości parametrów będące wyrażeniami** (luka z take4; archiwum
+  `braki-jezyka-propozycje.md` §9) — `now Millis = Date.now()`, `options = {}`
+  nie mają składni v1; take4 pisze `= TBD` z komentarzem. Propozycja z archiwum:
+  po `=` dopuścić te same mechanizmy co w ciałach — fence (`= ```Date.now()```)
+  lub prozę (`= ~ current timestamp`); nowe opcje z tej sesji: `= stdlib.Date.
+  now()` (punkt o `stdlib` — wywołanie bez deklaracji) i JSON dla `= {}` (punkt
+  o stałych złożonych). Do rozstrzygnięcia: która forma; `HeaderParser.
+  parseParameter` (default verbatim — już bezstratne, tylko klasyfikacja:
+  literał / JSON / fence / proza / wywołanie), linter (`TBD` w default =
+  inwentarz TBD w `report`), §11.3, fixtures, poprawka take4 (3 miejsca).
+- [ ] **Markery dojrzałości `since` / `experimental` / `stable`** (§19 „poza v1”,
+  archiwum `konstrukcje-do-dodania.md` §11) — razem z `deprecated:` (§12.6)
+  dają pełny cykl życia elementu specu; pasują do zasady formularza (rubryka
+  „status”). Niski priorytet; do rozważenia jako sekcja (`since: 1.2`) czy
+  etykieta (`#Experimental`) — etykiety już są (§3.5), więc może wystarczy
+  konwencja + `report` zbierający `#Experimental`. Wpis, żeby nie zginęło.
+- [ ] **Filtry nasłuchu i wiązanie payloadu** (archiwum §9) — `emit AddedToCart(item)`
+  jest w §13/§17 (payload jako argument), ale filtr po stronie odbiorcy (`when
+  AddedToCart if payload.amount > 10`) nie wszedł do v1. Sprawdzić, czy
+  potrzebne (praktyka z take4/first: `when` bez filtrów wystarcza?) — jeśli tak,
+  składnia `when E(payload) if <cond>` lub `requires:` pod handlerem (już
+  wyrażalne prozą/formalnie w `requires:` — może wystarczy zalecenie). Niski
+  priorytet.
+- [ ] **Sekcje pozafunkcjonalne `perf:` / `security:`** (archiwum §12) — prozą, jako
+  rubryki checklisty dla implementatora; archiwum: „nie rozbudowywać, dopóki
+  praktyka nie wymusi”. Po decyzji o `logs:` (pierwsza taka rubryka) i zasadzie
+  formularza — wrócić do pytania: otwarty katalog sekcji „miękkich” (proza,
+  bez słownika, bez reguł lintera poza obecnością w strict) czy zamknięty
+  z listą? Rekomendacja: zamknięta lista, dodawana punktowo (`logs:` teraz,
+  `perf:`/`security:` gdy zajdzie potrzeba), bo `unknownSection` jest cenną
+  diagnostyką literówek.
+- [ ] **`call` obowiązkowe czy opcjonalne** (archiwum `uwagi-slowa-kluczowe.md`) —
+  §13: linia bez `call` (`self.validateLimitedAmount(x)`) jest prozą, więc nie
+  podlega §8.2 (`uses:`), `on X`, dziedziczeniu `throws:` ani `use`. Wobec
+  reguł opartych na `call` (kilka punktów wyżej) warto: linter strict —
+  linia prozy w `steps:` wyglądająca jak wywołanie (`ident.ident(`, `.ident(`)
+  → notice „czy to miało być `call`?” (analogicznie do `proseWithoutTilde`).
+  Alternatywa (opcjonalne `call`, gdy linia jednoznacznie wygląda na wywołanie)
+  — odrzucić: przeczy „`~` opcjonalna, gdy linter nie ma wątpliwości” w drugą
+  stronę i komplikuje `matchPhrase`.
+- [ ] **Appendix B specu do domknięcia**: B.1 (asymetria separatora enumów) —
+  rozstrzygnąć razem z punktem „enumy numeryczne tracą `=`”; B.2 (severity
+  „bez `effects:` i bez `purity`”) — razem z punktem o poziomach raportowania
+  i `semi-purity`/`logs:` (obniżenie o 1); B.3 (katalog rodzajów otwarty) —
+  po dodaniu `service`/utility/`stdlib`/`external` tabela §8 do przebudowy wg
+  kryterium „model wywołania i źródło”; B.4/B.5 — bez zmian.
+- [ ] **Synchronizacja narzędzi po serii decyzji (element zbiorczy)** — każda z
+  decyzji wyżej wymienia skutki osobno; po zamknięciu paczki (spec v2 draft):
+  (1) `spec/` — nowe wydanie z numerem, Appendix A i §18 przepisane;
+  (2) `tooling/hhhop-cli` — parser/linter/`dump`/`report`/`context`, bump
+  wersji + CHANGELOG, fixtures per luka (brakujące pliki „powinno się parsować /
+  powinno dać diagnostykę”); (3) `tooling/tree-sitter-hhhop` — słowa kluczowe
+  (`view`, `&`, `iterate`, `must:`, `logs:`, `semi-purity`, `service`,
+  `external`, `use`, warianty `return`), fence wieloliniowy z tagiem (injection),
+  komentarz po białym znaku — gramatyka strukturalna z external scannerem, gdy
+  `Block`/`LogicalLine` z `ast.hhhop` się ustabilizują (Pomysły); (4) `lab/`
+  — przepisać `parser.hhhop`/`lexer.hhhop`/`ast.hhhop`/take4/`first.hhhop` na
+  nową składnię i sprawdzić, ile luk zniknęło; (5) `archive/` — oznaczyć, które
+  propozycje weszły. Trzymać tu listę, żeby nic nie wypadło między plikami.
 - [ ] Decyzje właściciela do luk 7–10 z `parser.hhhop` (precedencja `|` vs `->`,
   `//` w prozie, fence wieloliniowy, forma „tylko typ” parametru) — parser
   przyjął robocze reguły, **implementacja je zaszyła** (patrz niżej „Rozbieżności”),
-  spec powinien je zatwierdzić lub odrzucić.
-- [ ] Przejrzeć `ast.hhhop` pod kątem luki 14: które pola/wyniki są kopią,
-  a które żywym widokiem (`Document.lines`, `DiagnosticSink.drain()`), i dopisać
-  to prozą, dopóki nie ma składni.
+  spec powinien je zatwierdzić lub odrzucić. → Luka 9 rozstrzygnięta (poniżej);
+  luka 8 częściowo — patrz decyzja o komentarzach.
+- [ ] **Decyzja właściciela (2026-08-15): komentarze `//` nie niosą żadnej treści
+  specyfikacji** — od tego są znaczniki prozy (`~`). `//` służy do dekoracji
+  (separatory sekcji pliku) i zapisków autora o pracy, nie o kontrakcie.
+  Do zrobienia: dopisać do §3.2 specu; przejrzeć `lab/hhhop/*.hhhop`, gdzie
+  komentarze końcowe niosą treść kontraktu (`class Lexer // physical lines ->
+  LogicalLine[]; stateless…`, `param source string // full text…`, `state
+  strictMode bool // also report…`) i przenieść ją do prozy; w AST pola
+  `Member.comment` / `Declaration.comment` przestają być „documentation” — mogą
+  zostać jako warstwa bezstratna, ale `hhhop dump`/`context` nie powinny ich
+  traktować jak opisu. Luka 8 (`//` w prozie, URL-e): nadal otwarta — decyzja
+  nie mówi, czy `//` wewnątrz linii `~` zaczyna komentarz.
+- [ ] **Decyzja właściciela (2026-08-15): fence ``` może być wielolinijkowy** —
+  zamyka lukę 9 z `parser.hhhop`; **w razie wątpliwości składnię rozstrzyga
+  Markdown** (fenced code blocks). Problem: §3.4 ma tylko przykład jednoliniowy,
+  implementacja daje `unterminatedFence`, gdy fence nie zamyka się w tej samej
+  linii — dłuższy fragment (kilka linii w `example:`, wzorcowa implementacja
+  kroku) da się dziś zapisać tylko jako serię jednoliniowych fence'ów (N
+  `StepLine`, zepsute wcięcia). Nie jest to banalne, bo lexer działa liniowo
+  (jedyny wyjątek: `glueContinuations` dla `->`), a wewnątrz fence'a **zawieszone
+  są wszystkie reguły**: wcięcie ≠ zagnieżdżenie, `//` ≠ komentarz, `#X` ≠
+  etykieta, `~` ≠ proza, `->` ≠ kontynuacja, pusta linia ≠ `blank` — fence
+  trzeba rozpoznać w `scan`, przed `splitComment`, nie w `BlockBuilder`.
+  Ustalenia (wg Markdown): (1) **kształt** — otwarcie: treść po wcięciu zaczyna
+  się od ``` i nie ma zamknięcia dalej w tej linii; zamknięcie: **samodzielne**
+  ``` w linii (nie inline na końcu); forma jednoliniowa zostaje jak dziś;
+  (2) **wcięcie treści** — od każdej linii wnętrza odejmuje się wcięcie linii
+  otwierającej (dedent); płycej wcięta linia to nadal treść (fence ma
+  pierwszeństwo), strict może dać notice; wcięcie fence'a jako `LogicalLine` =
+  wcięcie otwarcia; (3) **reprezentacja** — jedna `LogicalLine` typu `fence`,
+  `text` = treść bez backticków, linie sklejone `\n` po dedencie, `span` od
+  otwarcia do zamknięcia (sprawdzić, czy `Span` w `ast.hhhop` ma `endLine`;
+  numeracja `Document.lines` z dziurami jak przy `glueContinuations`);
+  (4) **brak zamknięcia** — `unterminatedFence` (error) na linii otwierającej,
+  treść do końca pliku (jak Markdown; surowe, ale jednoznaczne — inaczej się
+  nie da, bo wcięcia zawieszone); (5) `//`, `#`, `~`, `->` wewnątrz dosłowne;
+  (6) miejsca legalności bez zmian (jeden `StepLine`/opis).
+  **Zmiana języka per fence** (właściciel, 2026-08-15 — uchyla wykluczenie
+  z §19): tag po otwarciu jak w Markdown — ```` ```php ```` / ```` ```json ```` /
+  ```` ```sql ```` — oznacza język **tego** fragmentu; bez tagu = `reference lang`
+  (§4). Do ustalenia: czy tag musi być znaną nazwą (katalog jak `LangName`) czy
+  dowolnym słowem (Markdown: dowolne — rekomendacja: dowolne, linter nie
+  sprawdza), gdzie ląduje w AST (`StepLine.lang?`), czy forma jednoliniowa też
+  ma tag (```` ```sql SELECT 1``` ```` — dwuznaczne z treścią zaczynającą się od
+  słowa; Markdown nie ma jednoliniowych fence'ów z tagiem → rekomendacja: tag
+  tylko w wieloliniowym), tree-sitter injection wg tagu. Skutki: §3.4 (obie
+  formy, wcięcie, brak zamknięcia, tag), §19 (usunąć wykluczenie), `lexer.hhhop`
+  (`scan` — krok „zbierz fence” przed `splitComment`; `classify`; przykłady),
+  `ast.hhhop` (`Span` wieloliniowy?, `unterminatedFence`, `lang?`), `lexer.mts` +
+  testy, tree-sitter (external scanner — i tak potrzebny do wcięć), fixtures.
+- [ ] **Enumy numeryczne tracą `=`** (właściciel, 2026-08-15). §5.3 każe pisać
+  `read = 1` w enumach `integer`, ale parser (`parseEnumMemberLine`) po sparsowaniu
+  zostawia tylko `{name, value}` — informacja, czy `=` było, ginie. Skutki do
+  sprawdzenia: `read 1` (bez `=`) w enumie `integer` przechodzi bez diagnostyki,
+  choć spec dopuszcza formę „słowa po nazwie” tylko dla `string`; `hhhop dump`
+  i ewentualny formatter nie odtworzą oryginalnej formy. Do rozstrzygnięcia:
+  `EnumMember` w `ast.hhhop` dostaje pole o formie (`explicit bool` / `form`),
+  a linter/parser zgłasza brak `=` przy bazie `integer` (i może wartość
+  nieliczbową).
+- [ ] **Decyzja właściciela (2026-08-15): `param` może pojawić się wewnątrz
+  komponentu** (klasy, interfejsu, api…) i wtedy jest lokalny dla niego —
+  słownik parametrów ma zasięg: plikowy/globalny (§5.6, top-level) albo
+  komponentowy (wpis pod nagłówkiem komponentu). Do zrobienia: §5.6 specu
+  (zasięg, przesłanianie wpisu globalnego przez lokalny — błąd czy shadowing?),
+  parser (`Parser.parseComponentBody` dziś zgłosi `unknownMember`), `ast.hhhop`
+  (gdzie trzymać lokalny słownik — pole komponentu), rozwiązywanie nazwy
+  parametru w `HeaderParser` (najpierw lokalny, potem globalny). Częściowo dotyka
+  luki 11 (zasięg słownika między plikami).
+- [ ] **Doprecyzowanie terminologii (właściciel, 2026-08-15): „komponent” = klasa
+  lub interface lub api itd.** — każdy rodzaj z tabeli §8, nie tylko `class`.
+  Do zrobienia: zdanie w §8 (i/lub w §1/§3), przejrzeć spec i `lab/hhhop/*.hhhop`,
+  gdzie „class” użyto w znaczeniu ogólnym (np. §9.2, §10, §15) i tam, gdzie reguła
+  dotyczy każdego rodzaju, pisać „component”.
+- [ ] **Doprecyzowanie (właściciel, 2026-08-15): nazwy parametrów w różnych `op`/`fn`
+  mogą się powtarzać** — ta sama nazwa parametru w dwóch operacjach jednego
+  komponentu to normalne (słownik `param` wręcz do tego zachęca), nie kolizja.
+  Reguła §9.2 „parametr nie może nazywać się jak członek” dotyczy tylko relacji
+  parametr ↔ członek komponentu, nie parametr ↔ parametr innej operacji.
+  Do zrobienia: zdanie w §11.3 lub §9.2; sprawdzić, że linter tego nie zgłasza.
+- [ ] **Decyzja właściciela (2026-08-15): pod nagłówkiem komponentu można umieścić
+  prozę** — opis komponentu; spec ma **zachęcać** do opisania w maksymalnie
+  4 zdaniach zadania i celu komponentu. Do zrobienia: §8 specu (proza jako
+  dozwolone dziecko nagłówka komponentu + zalecenie „≤ 4 zdania: zadanie i cel”);
+  parser już przyjmuje prozę w ciele komponentu (`parseComponentBody`) — sprawdzić,
+  że ląduje w polu opisu (`description`) w `ast.hhhop`, a nie w sekcjach; linter:
+  ewentualna rada (info/strict) „komponent bez opisu” i „opis dłuższy niż 4 zdania”.
+  Wiąże się z decyzją o komentarzach: opis idzie w prozę, nie w `// …` po nazwie
+  (`class Lexer // physical lines -> …` do przepisania).
+- [ ] **Decyzja właściciela (2026-08-15): wyjątki wymienione w `throws:`, ale nieobecne
+  nigdzie indziej (żadnego `throw X` w `steps:`, żadnego `on X` u wołających), są
+  podejrzane** — diagnostyka o poziomie co najmniej **notice**. Do zrobienia: reguła
+  w §18 (i przy §12.7), implementacja w linterze (`throws:` ⊄ zbiór rzucanych/
+  obsługiwanych błędów w całym korpusie §2). Wiąże się z tym **wprowadzenie
+  poziomów raportowania**: dziś jest tylko tryb `strict` (parser `strictMode`,
+  linter — porady typu `proseWithoutTilde`, brak `uses:`); docelowo kilka poziomów
+  (np. error / warning / notice / info + próg wyświetlania w CLI). `Severity` w
+  `ast.hhhop` ma dziś `error|warning|info` — dodać `notice` albo ustalić mapowanie;
+  powiązane z rozbieżnością 5 (severity per kod diagnostyki).
+- [ ] **Decyzja właściciela (2026-08-15): `Result<T, E>` w typie zwracanym jest zbyt
+  kłopotliwy w pisaniu** — potrzebny inny format, idealnie bez znaków specjalnych
+  (`<`, `>`, `,`). Do zaprojektowania (§6.3, §11): kandydaci do porównania, np.
+  `-> bool or WriteError | InnyError`, `-> bool fails WriteError`, `-> result bool
+  WriteError`, osobna sekcja `fails:` / `errors:` pod operacją (analogia do
+  `throws:` — wtedy `->` zostaje czysty, a lista błędów ma to samo miejsce co
+  wyjątki). Uwaga na precedencję z `|` i `deferred` (luka 7; dziś `-> deferred
+  Result<true, X>`). Do zmiany po decyzji: spec §6.3/§14, `TypeExpressionParser`
+  (`lab/hhhop/parser.hhhop` + `typeExpr.mts`), fixtures w `spec/` Appendix A
+  i `lab/*.hhhop`, tree-sitter.
+- [ ] **Tooling (właściciel, 2026-08-15): alarmować, gdy `call` nie ma żadnego
+  `on <Error>` / `on error`, a wołana `fn`/`op` może rzucić (`throws:`) lub zwrócić
+  błąd (`Result<_, E>`)** — nieobsłużony błąd wywołania. Nowa reguła lintera
+  (§6.4/§13, do §18; poziom do ustalenia — pewnie warning, w strict error?),
+  wymaga rozwiązania celu `call` do deklaracji (self./super./zależność z `uses:`)
+  i znajomości jej `throws:`/typu zwracanego; brak samego `on error` przy
+  konkretnych `on X` — osobna sprawa (czy lista `on X` musi pokrywać wszystko?).
+  **Do przemyślenia:** czy reguła ma brać pod uwagę „catch z wywołania” — tzn.
+  gdy operacja wołająca sama deklaruje ten błąd w swoim `throws:` (przepuszcza
+  wyjątek dalej) albo zwraca ten sam `E` w `Result`, to brak `on X` jest
+  zamierzoną propagacją, nie przeoczeniem. Kandydat na regułę: brak `on X` jest
+  OK, gdy X ∈ `throws:` wołającego (dla wyjątków) — dla `Result` propagacja
+  wymaga jawnego kroku, więc tam alarm zawsze.
+- [ ] **Decyzja właściciela (2026-08-15): `fn` automatycznie dziedziczy `throws:` z metod,
+  które woła** — bez konieczności wypisywania ich explicite. Efektywne `throws:`
+  operacji = zadeklarowane `throws:` ∪ (`throws:` każdego celu `call` w jej
+  krokach minus błędy złapane przez `on X` / `on error` przy tym `call`),
+  liczone tranzytywnie. Konsekwencje do przemyślenia: (a) czy dotyczy tylko `fn`
+  (prywatnych), czy też `op` — publiczny kontrakt `op` chyba powinien być jawny,
+  a niejawne wyciekanie wyjątków przez `op` to raczej diagnostyka; (b) reguła
+  §12.7 „`throw X` bez `X` w `throws:`” zostaje dla jawnych `throw`, ale
+  `call` nie wymaga dopisywania; (c) `api` nie może rzucać (§8.1) — dziedziczony
+  wyjątek na `api` op to błąd; (d) cykle wywołań — punkt stały; (e) `hhhop dump`/
+  `context` powinny pokazywać efektywne `throws:` (wyliczone), oznaczone jako
+  odziedziczone. Ściśle wiąże się z poprzednim punktem (brak `on X` przy `call`
+  = propagacja, gdy `fn` dziedziczy) — razem: brak `on X` w `fn` nie jest
+  alarmem, tylko dziedziczy; w `op` — alarm albo jawne `throws:`.
+- [ ] **Sprawdzić, czy `via` i `over` w messagingu (§7) to dobre słowa i czy nie
+  powinny mieć aliasów** (właściciel, 2026-08-15). Dziś: `channel X Envelope over
+  <bus>`, `event E Payload via <channel>` — dwa różne przyimki dla dwóch poziomów
+  („kanał nad szyną”, „event przez kanał”), łatwo pomylić. Do rozważenia: jedno
+  słowo dla obu (`on`? — koliduje z `on X ->` w krokach; `through`, `in`),
+  aliasy (`via` = `over` = `through`), albo zostawić i uzasadnić w specu, czemu
+  różne. Sprawdzić też czytelność dla piszącego (autouzupełnianie, gramatyka
+  angielska) i konsekwencje w parserze/tree-sitter (słowa kluczowe kontekstowe).
+- [ ] **Rozważyć dwie konwencje nazewnicze jako wymaganie w trybie strict**
+  (właściciel, 2026-08-15): (1) nazwy typów wielką literą (`Item`, `ItemId`,
+  a nie `item`); (2) pola/parametry tablicowe (`T[]`) w liczbie mnogiej
+  (`items Item[]`, `lines LogicalLine[]`). Diagnostyki lintera na poziomie strict
+  (notice/warning). Zaleta: heurystyka „typ czy nazwa” z luki 10 (`fn f(Item)` vs
+  `fn f(item)`) staje się regułą, nie zgadywaniem. Haczyk: angielska liczba
+  mnoga jest regularna tylko do czasu — `children`, `people`, `indices`/`indexes`,
+  `data`; sprawdzanie „kończy się na `s`” zgłosi `children Block[]` (już jest
+  w `ast.hhhop`). Więc albo mała lista nieregularnych wyjątków, albo tylko
+  odwrotna reguła („nazwa nie-tablicowa nie kończy się na `s`”? też złe: `status`,
+  `bus`), albo tylko notice z możliwością wyłączenia. Do decyzji, czy w ogóle
+  warto (2) egzekwować mechanicznie, czy tylko zalecić w specu (§5, §11.3).
+- [ ] **Rozważyć jedną z par słów kluczowych `op`+`prop` (publiczne) / `fn`+`state`
+  (prywatne) jako opcjonalną** (właściciel, 2026-08-15) — tzn. jedna widoczność
+  jest domyślna i jej słowo można pominąć: `add(item Item) -> bool` bez `op`,
+  `contents Item[]` bez `state` (albo odwrotnie). Do rozważenia: która para ma
+  być domyślna (publiczna: spec opisuje przede wszystkim kontrakt zewnętrzny;
+  prywatna: mniej ryzyka przypadkowego wystawienia — jak w TS domyślnie public);
+  koszt dla parsera — nagłówek członka bez słowa kluczowego trzeba odróżnić od
+  prozy bez `~`, od sekcji (`steps:`) i od nagłówków akcesorów (`get()`/`set(v)`)
+  — reguła: `ident(` lub `ident Type` na poziomie ciała komponentu; §3.3
+  „tylda opcjonalna, gdy linter nie ma wątpliwości” robi się trudniejsza.
+  Do decyzji też, czy `readonly` (§9) zostaje osobno i jak z `static`/`when`.
+  Wpisać do §9/§11 po decyzji; luka do listy w `parser.hhhop`.
+- [ ] **Rozważyć rezygnację z `readonly` na rzecz `prop` z `get()` i bez `set(value)`**
+  (właściciel, 2026-08-15). Dziś (§9, §9.1): `readonly` = osobne słowo kluczowe,
+  a `set` pod nim to błąd. Alternatywa: `prop version integer` + tylko sekcja
+  `get()` = tylko do odczytu; brak akcesorów = domyślnie read-write. Zalety: jedno
+  słowo mniej, widoczność/mutowalność wyrażona strukturą, mniej reguł (§9 znika
+  „set pod readonly”). Wady: `readonly` bez treści jest krótsze i widać je na
+  pierwszy rzut oka; `prop x` z pustym `get()` to „pusty członek” (patrz decyzja
+  o pustym constructor/destructor — tu byłby jednak nośny, jak `init()`);
+  z §15 dziedziczenie/nadpisanie akcesorów trzeba przemyśleć. Powiązane
+  z punktem o opcjonalnej parze `op`/`prop` (jeśli `prop` znika jako słowo,
+  read-only trzeba wyrazić inaczej). Po decyzji: §9/§9.1, `HeaderParser`
+  (`MemberKind.readonly`), linter (reguła „set pod readonly”), fixtures.
+- [ ] **Rozważyć, czy `static` (§11.2) jest rzeczywiście potrzebne — czy nie
+  przenieść tego do prozy** (właściciel, 2026-08-15). Dziś: modyfikator przed
+  `fn`/`op`, jedyna reguła formalna to zakaz na `api` (§8.1). Za usunięciem:
+  hhhop opisuje kontrakt, nie mechanikę klasy w języku docelowym (patrz §1 —
+  „reference language” to tylko notacja); „nie potrzebuje instancji” to
+  własność, którą wystarczy powiedzieć prozą (`~ static, no instance state`)
+  albo wynika z tego, że metoda nie dotyka `state`/`prop` (linter mógłby to
+  wykryć sam). Za zostawieniem: implementor dostaje jednoznaczny sygnał; luka 5
+  z `parser.hhhop` (brak wolnych funkcji) — `static fn` to jedyne miejsce na
+  utility bez instancji; reguła §8.1 straci formalny haczyk. Po decyzji: §11.2,
+  §8.1, §18, `HeaderParser` (`static` w `MemberHeader`), linter (`apiRestriction`),
+  tree-sitter, fixtures.
+- [ ] **Potrzebny formalny sposób opisania zależności czasowych/protokołu między
+  operacjami** (właściciel, 2026-08-15): `query()` po `connect()`, `close()` po
+  `query()`, `close()` wymagane, jeżeli było `query()`, nie można `query()`, jeżeli
+  nie było `connect()`. Dziś tylko proza w `requires:`/`guarantees:` albo pełna
+  maszyna stanów (§16 `states:` + `transition to`), która jest ciężka do
+  prostego protokołu wywołań. Kandydaci do porównania: (a) sekcja komponentu
+  `protocol:` z regułami w słowniku typu `connect() before query()`,
+  `close() after query()`, `close() required after query()`, `query() requires
+  connect()`; (b) named guarantees / requires na członku: `requires called:
+  connect()`, `guarantees followedBy: close()`; (c) wyrazić przez §16 —
+  operacje jako przejścia (`connect(): idle -> connected`) i sprawdzać `call`-e
+  w krokach klientów względem stanu; (d) wyrażenie regularne/sekwencja
+  `connect (query)* close?`. Kryteria: czytelność dla autora, sprawdzalność
+  linterem (klient w `steps:` woła `query()` bez wcześniejszego `connect()` w tej
+  samej operacji — wykrywalne tylko lokalnie), zdolność `context`/dump do
+  pokazania protokołu implementorowi. Kandydat na lukę 15 w `parser.hhhop`.
+- [ ] **Rozważyć sekcję `must:`** (właściciel, 2026-08-15) — trzeci stopień mocy
+  wiążącej ciała operacji między `steps:` a `should:` (§12.4): `must:` opisuje
+  twarde wymagania, których nie można pominąć, ale zostawia większą swobodę niż
+  `steps:` (bez narzuconej kolejności / bez wymogu, że to wszystkie elementy
+  implementacji); `should:` zmniejsza wtedy swoją wagę do **sugestii** (może być
+  pominięte lub zrobione inaczej). Skala: `steps:` = MUST + kolejność + kompletność;
+  `must:` = MUST bez kolejności; `should:` = SHOULD (RFC 2119). Do rozstrzygnięcia:
+  słownik `must:` (ten sam co §13 czy proza?), czy `must:` i `steps:` mogą
+  współistnieć pod jedną operacją (i co z `should:` obok — chyba tak, trzy sekcje
+  o różnej wadze), jak linter traktuje `throw`/`emit`/`call` w `must:` (te same
+  reguły §12.7/§8.2 co w `steps:`), inline `must: …` jak `should: …`. Po
+  decyzji: §12.4, §13, `SectionKind` w `ast.hhhop`, `StepParser`, linter, fixtures.
+- [ ] **Dopuścić jednolinijkowe warianty sekcji** (właściciel, 2026-08-15): `must:
+  …`, `should: …`, `steps: …`, `requires: …`, `guarantees: …`, `effects: …` itd. —
+  tekst po dwukropku w tej samej linii zamiast pojedynczego dziecka. Spec dziś
+  pokazuje to tylko mimochodem (`should: do fn stuff` w §11.4, `uses: none`,
+  `throws: X`); parser (`parseSectionHeader` → `Section.inline`, „inline staje się
+  pierwszym StepLine”) już to przyjmuje dla każdej sekcji — do usankcjonowania
+  w §12 jako reguła ogólna: każda sekcja ma formę blokową i jednolinijkową,
+  jednolinijkowa = dokładnie jedna linia treści (dla `steps:` — jeden krok
+  z pełnym słownikiem §13, dla `guarantees purity: tekst` — named + opis).
+  Do rozstrzygnięcia: czy inline + dzieci naraz jest legalne (dziś: inline jako
+  pierwszy krok, dzieci dalej — czy raczej błąd/warning „wybierz jedną formę”),
+  jak formatter/`dump` odtwarza formę, i czy tryb strict ma preferować którąś.
+- [ ] **Słownik `steps:` (§13): dodać różne warianty `return`** (właściciel,
+  2026-08-15). Dziś formalny jest tylko `return err X`; zwykłe „return …” to proza
+  (`~ return the items sorted by span` w `parser.hhhop`). Kandydaci: `return
+  <value>` (wartość/wyrażenie lub proza — `return true`, `return ~ the sorted
+  list`), `return` (bez wartości, dla `-> void`; wczesne wyjście), `return
+  ok <value>` (symetria do `return err X` przy `Result`), `return <name>` (zmienna
+  ze `steps:`/`state`/`prop` — capture identyfikatorów jak w §13 „Identifier
+  capture in prose”), `return call .method(args)` / `return .method(args)`
+  (zwróć wynik wywołania — częste; wtedy `call` w `return` też podlega §8.2 i
+  regułom `on X`), warunkowe `if <cond> -> return <value>` (już działa przez
+  „single-line conditional action”, jeśli `return` stanie się akcją). Reguły
+  lintera do rozważenia: `return` z wartością w operacji `-> void`, brak żadnego
+  `return` w `steps:` operacji z typem zwracanym innym niż `void` (notice),
+  `return ok`/`return err` tylko przy `Result`. Po decyzji: §13, `StepKind` w
+  `ast.hhhop`, `StepParser`, linter, fixtures. Zależne od formatu `Result`
+  (punkt wyżej) — jeśli `Result` zniknie ze składni, `ok`/`err` mogą też.
+- [ ] **Brak `return` przy typie zwracanym raportowany w trybie strict** (właściciel,
+  2026-08-15): operacja z typem zwracanym innym niż `void`, której `steps:` (lub
+  `must:`) nie zawiera żadnego formalnego kroku `return …` — w strict linter
+  zgłasza notice/warning („kontrakt mówi, co wraca, ale kroki nie mówią, kiedy
+  i co”). Zależy od dodania wariantów `return` do §13 (punkt wyżej) — bez nich
+  „return” jest prozą i nie da się tego sprawdzić. Do ustalenia: czy proza
+  zaczynająca się od „return” liczy się (raczej nie — to argument, by autor
+  użył formy formalnej), czy sekcja `should:` też podlega (raczej nie — sugestia),
+  co z operacją bez żadnego `steps:`/`must:` (wtedy nie zgłaszać — nie ma czego
+  sprawdzać), akcesory `get()` (mają niejawny return). Wpisać do §18 (strict).
+- [ ] **Słownik §13: fraza `use <component>` w sekcjach opisujących** (właściciel,
+  2026-08-15) — podobna do `call`, ale podaje tylko komponent, którego należy
+  użyć, bez szczegółów (metody, argumentów): `use Logger`, `use CartRepository`.
+  Semantyka: „w tym miejscu implementacja korzysta z tej zależności” — na
+  wyższym poziomie abstrakcji niż `call dependency.method()`; naturalne w
+  `should:`/`must:`, dopuszczalne w `steps:`. Reguły do ustalenia: komponent po
+  `use` musi być w `uses:` (jak §8.2 dla `call`) — albo odwrotnie: `use X`
+  w krokach mógłby **implikować** `uses:` (linter: „`use X` bez `uses:` — dodaj”
+  lub automatyczne włączenie do grafu zależności §8.2 „tooling gets the graph
+  from these sections”); czy dopuścić `use <component> ~ prose` (po co); relacja
+  do `on X` (bez `call` nie ma czego łapać — `use` nie ma `on`; ale komponent
+  używany może rzucać — czy dziedziczone `throws:` obejmuje `use`? raczej nie,
+  bo nie wiadomo, która metoda). Po decyzji: §13, `StepKind` w `ast.hhhop`,
+  `StepParser`, linter (`callWithoutUses` → także `use`), fixtures.
+- [ ] **Nowy rodzaj komponentu: `service`** (właściciel, 2026-08-15) — do tabeli §8
+  obok `class` / `api` / `component` / `executable`. Do doprecyzowania: definicja
+  wg kryterium §8 („model wywołania”) — np. długo żyjąca instancja o jednej
+  odpowiedzialności, wołana przez inne komponenty (in-process, DI), w odróżnieniu
+  od `api` (zdalne, granica środowisk) i `class` (dosłowny artefakt kodu);
+  czy `service` ma własne restrykcje/zalecenia (bez `static`? bez publicznego
+  `state`? `init` zamiast `constructor` — §10?), czy podlega tym samym regułom
+  co `class` w §9–§15. Naturalny cel dla `use <service>` (punkt wyżej). Po
+  decyzji: §8 tabela, `DeclarationKind`/`ComponentKind` w `ast.hhhop`, parser
+  (lista słów kluczowych top-level), tree-sitter, terminologia „komponent”
+  (punkt wyżej — `service` to też komponent).
+- [ ] **Rozszerzyć katalog walidacji typów (§5.1)** (właściciel, 2026-08-15). Dziś:
+  `minLen`, `maxLen`, `startsWith`, `regexp` dla stringów, `min`, `max` dla liczb
+  („include” — katalog otwarty, ale nic więcej nie nazwane). Kandydaci do
+  dopisania i uzgodnienia z parserem/linterem: stringi — `endsWith`, `contains`,
+  `notEmpty`/`nonBlank`, `oneOf a, b, c` (mały zbiór wartości bez zakładania
+  enuma), `format email|url|uuid|iso8601|…` (nazwane formaty zamiast regexpów),
+  `trimmed`, `lowercase`/`uppercase`, `length N`; liczby — `integer` (dla `number`),
+  `positive`/`nonNegative`, `multipleOf`, `exclusiveMin`/`exclusiveMax`, `step`,
+  `precision`; tablice `T[]` — `minItems`, `maxItems`, `unique`, `nonEmpty`;
+  ogólne — `default`? (raczej nie, to §11.3), `nullable`? (raczej `?`/union),
+  `deprecated` (§12.8 na typie). Do decyzji: czy katalog zamknięty (nieznane
+  ograniczenie = błąd) czy otwarty z listą znanych (nieznane = warning
+  `unknownConstraint`), czy ograniczenia mogą mieć prozę (`~`) jako
+  ograniczenie własne, składnia argumentów (lista po przecinku, regexp bez
+  cudzysłowów jak dziś), oraz zgodność ograniczeń z bazą typu (linter: `minLen`
+  na `integer` — błąd). Po decyzji: §5.1, `TypeConstraint`/katalog w
+  `ast.hhhop`, parser `type`, linter, `convert x to Type` (§13 — implementor
+  waliduje wg katalogu), fixtures.
+- [ ] **Rozważyć wymóg `uses: none` tylko w trybie strict** (właściciel, 2026-08-15).
+  Stan: spec §8.2 już mówi „missing `uses:` is a warning in the linter's strict
+  mode”, a linter (`usesPresence`) faktycznie zgłasza `missingUses` tylko przy
+  `strict` — więc formalnie tak już jest. Do sprawdzenia/doprecyzowania: czy chodzi
+  o to samo (wtedy tylko upewnić się, że tekst §8.2 jest jednoznaczny — „strict:
+  warning, poza strict: nic” — i że przykłady w specu bez `uses:` nie są
+  „błędne”), czy o coś więcej: (a) poza strict brak `uses:` nie ma nawet
+  poziomu info, (b) `uses: none` znika jako zalecana forma — brak sekcji =
+  brak zależności, a `none` staje się opcjonalną deklaracją jawną, (c) reguła
+  §8.2 „`call dependency.method()` bez wpisu w `uses:`” działa niezależnie od
+  strict (błąd) — to zostaje. Ustalić przy okazji poziomów raportowania (punkt
+  wyżej): `missingUses` = notice w strict, a nie warning?
+- [ ] **DUŻE: rozważyć zasadność wymogów duplikacji** (właściciel, 2026-08-15) —
+  spec każe dziś deklarować to samo w dwóch miejscach: `throws: X` w nagłówku
+  sekcji **i** `throw X` w krokach (§12.7), `emits: E` **i** `emit E(...)` (§12.7),
+  `uses: D` **i** `call D.method()` (§8.2), pewnie też `listens:` vs `when`
+  (§17), `states:` vs `transition to` (§16), `Result<_, E>` vs `return err E`.
+  Każda para to reguła lintera „X użyte bez deklaracji” — czyli autor pisze
+  dwa razy, żeby narzędzie mogło sprawdzić spójność. Pytanie: czy deklaracja
+  ma być **wyprowadzana** z użycia (tooling liczy efektywne `throws:`/`emits:`/
+  `uses:` z kroków — patrz punkt o automatycznym `throws:` dla `fn`), czy
+  **wymagana** jako jawny kontrakt (czytelnik widzi kontrakt w nagłówku bez
+  czytania kroków — to argument za `op`; `dump`/`context` mogą i tak pokazać
+  wyliczone), czy **opcjonalna** z regułą spójności tylko, gdy obecna („jeśli
+  piszesz `throws:`, to musi zgadzać się z krokami; jeśli nie — wyliczymy”).
+  Kryteria: koszt pisania (właściciel: za dużo), wartość dla czytelnika-AI
+  (kontrakt na wierzchu), sprawdzalność (bez jawnej listy nie ma czego
+  porównać — ale można porównać wołających: `on X` u klienta vs efektywne
+  `throws:`), publiczne vs prywatne (`op` jawne, `fn` wyliczane?), `api`
+  (§8.1 zakazy muszą działać na efektywnych). Rozstrzygnąć per para, nie
+  hurtem; skutki w §8.2, §12.7, §16, §17, §18, linter (kilka reguł), `dump`/
+  `context` (pokazywanie wyliczonych sekcji z oznaczeniem „derived”).
+  Powiązane punkty: automatyczne `throws:` dla `fn`, `use <component>`
+  implikujące `uses:`, `uses: none` tylko w strict, `call` bez `on`.
+- [ ] **Decyzja właściciela (2026-08-15) do luki 13 z `parser.hhhop` (kolejność
+  i krotność sekcji): zduplikowane sekcje są równoważne i legalne** — dwa lub
+  więcej bloków `steps:` (i analogicznie innych sekcji tego samego rodzaju) pod
+  jedną operacją należy **połączyć w kolejności wystąpienia** w jedną sekcję;
+  nie jest to błąd ani ostrzeżenie. Do zrobienia: zapisać w §12 („a section may
+  be split into several blocks; they are read as one, in source order”); parser
+  dziś trzyma duplikaty jako osobne `Section` (`parseMemberBody` guarantees) —
+  zdecydować, czy scalanie robi parser (AST ma jedną sekcję per rodzaj; formatter
+  traci podział — chyba akceptowalne, `Document.lines` i tak bezstratne) czy
+  linter/konsument (`sectionsOf(kind)` konkatenuje); to samo dla sekcji
+  klasowych (`uses:` w dwóch miejscach = suma; `states:` = suma przejść) i dla
+  `throws:`/`emits:` (suma nazw; `none` + nazwy = konflikt → diagnostyka).
+  Wpisać też, czy kolejność **różnych** sekcji ma znaczenie (chyba nie — do
+  potwierdzenia) i czy strict ma radzić „scal” (raczej nie, skoro legalne).
+  Uaktualnić lukę 13 w `parser.hhhop` po wpisaniu do specu.
+- [ ] **Luka 3 z `parser.hhhop` (pętla w słowniku `steps:`) — właściciel skłania się
+  ku konstrukcji `iterate over <xs> as <x>`** (2026-08-15), np. `iterate over
+  lines as line`, z blokiem kroków wciętym pod spodem (ciało pętli — jak pod
+  `if`). Zaleta wobec `for each x in xs`: `iterate` jest jednoznacznym słowem
+  kluczowym na początku linii (nie koliduje z prozą zaczynającą się od „for”),
+  `over` już jest w języku (§7 `channel … over <bus>` — patrz punkt o `via`/
+  `over`; tu jednak w innej roli). Do ustalenia: `<xs>` — identyfikator (`state`/
+  `prop`/`param`/wynik `call`) lub proza (`iterate over ~ every child block as
+  child`); `as <x>` opcjonalne? (bez `as` — element bezimienny, w ciele proza);
+  warianty `iterate over xs as x, i` (indeks) / `as key, value` (mapy) — raczej
+  nie w v1; `break`/`continue` — nie, proza. Capture identyfikatora `x` w
+  krokach ciała (§13 „Identifier capture in prose”: `x` staje się znanym
+  identyfikatorem w zasięgu bloku). Powiązane z „nesting under prose”:
+  dziś pętle piszemy jako `~ for each path:` z krokami pod spodem — po wprowadzeniu
+  `iterate` strict może radzić użycie frazy formalnej. Po decyzji: §13 tabela,
+  `StepKind.iterate` w `ast.hhhop` (pola: collection, itemName), `StepParser.
+  matchPhrase`, tree-sitter, linter (identyfikatory), przepisanie `lab/hhhop/
+  parser.hhhop` (`~ for each top-level block`, `~ for each path:`) i
+  `lexer.hhhop` (`~ for each physical line:`) na `iterate over … as …`.
+- [ ] **Luka 4 z `parser.hhhop` (stałe złożone)** — problem: §5.5 pokazuje tylko
+  `const MAX_AMOUNT integer = 100`; typ `string[]` jest legalny, ale prawa strona
+  `= [...]` nie ma składni (parser bierze wartość verbatim); katalogi w
+  `ast.hhhop` obeszły to enumami, ale enum to zbiór nazw, nie wartość (lista
+  uporządkowana, mapa, lista elementów enuma — niewyrażalne). **Propozycja
+  właściciela (2026-08-15): JSON dla onelinerów, JSON/YAML dla wieloliniowych**:
+  `const SECTION_KEYWORDS string[] = ["requires", "guarantees", "steps"]`;
+  wieloliniowo — dzieci bloku `const` jako treść JSON (albo YAML) sklejona
+  z zachowaniem wcięć. Ocena: JSON — parser i walidacja względem typu za darmo
+  (`string[]` ↔ tablica stringów, `struct` ↔ obiekt z polami, element enuma ↔
+  string z nazwą członka), lexer już chroni `//` w cudzysłowach; odstępstwo od
+  kierunku „bez znaków specjalnych”, ale `const` jest rzadki. YAML — wcięcia
+  pasują do hhhop, ale drugi parser i pułapki (`no`/`on`/`1.0` zgadywane,
+  cudzysłowy opcjonalne); jeśli YAML, to ograniczony podzbiór (`- x`, `k: v`,
+  skalary) — albo po prostu wieloliniowy JSON. Do ustalenia: skalary jak dziś
+  (`= 100`, `= 'abc'`) czy też JSON (`= "abc"`), reprezentacja w AST
+  (`Declaration.value` verbatim + `parsedValue`?), diagnostyka `malformedConst`
+  przy błędnym JSON, walidacja typu w linterze, tree-sitter (injection JSON).
+  Po decyzji: §5.5, `parseBinding`, `ast.hhhop`, linter, fixtures.
+- [ ] **Luka 5 z `parser.hhhop` (wolne funkcje)** — problem: `fn`/`op` istnieją
+  tylko jako członkowie komponentu; utility bez stanu (`splitTopLevel` w
+  `parser.hhhop`, `randomBetween` w take4) nie ma domu. Obejście `static fn` w
+  klasie-gospodarzu daje fałszywą zależność w `uses:` (HeaderParser zależy od
+  TypeExpressionParser tylko dla `splitTopLevel`) i łamie §11.1 (`fn` wołane
+  spoza klasy). Top-level `fn` odrzucone jako ryzyko bajzlu (właściciel,
+  2026-08-15). **Kierunek właściciela:** (a) **rodzaj komponentu na utility** —
+  `runtime` lub podobne (moja sugestia: `module`/`utility`; `runtime` kojarzy się
+  ze środowiskiem) — kontener na czyste funkcje bez instancji i `state`; klient
+  ma go w `uses:` (uczciwy graf); z definicji zastępuje `static` (patrz punkt
+  o `static`); (b) **specjalny komponent `stdlib` (lub `env`; `lang` koliduje
+  z `reference lang`) na rzeczy biblioteczne dostarczane przez środowisko** —
+  `call stdlib.foo()` **nie wymaga** deklaracji ani `stdlib`, ani `foo`; co
+  w nim jest, definiuje `reference lang` (§4). Do ustalenia: nazwa zarezerwowana
+  (słowo kluczowe) czy deklaracja `stdlib` bez członków (= „zewnętrzny,
+  nieprzejrzysty”); czy `stdlib` musi być w `uses:` (strict: tak, żeby
+  zależność była w grafie; poza strict — nie); furtka „wszystko nieznane =
+  `stdlib.x()`” — linter zbiera listę takich wywołań, `hhhop context` pokazuje
+  „założenia o środowisku”; czy `stdlib.foo()` może rzucać (brak `throws:` do
+  odziedziczenia — `on error` dozwolony, ale nie wymagany); jak `TBD` w typach —
+  analogiczny „jeszcze nie wiem, skąd”. Po decyzji: §8 tabela rodzajów, §8.2,
+  §11.2, §13 (`call` do `stdlib`), linter (`callWithoutUses`, `unknownTarget`),
+  `ast.hhhop`, przepisanie `splitTopLevel` do `module TypeText` (lub podobnie)
+  w `parser.hhhop`, take4 (`randomBetween`), fixtures.
+- [ ] **Jeszcze jeden rodzaj komponentu: `external` (external module) lub podobnie**
+  (właściciel, 2026-08-15) — moduły spoza projektu i spoza języka, np. pakiety
+  z npm. Różnica względem `stdlib`: dla modułów **języka/środowiska** (np. `crypto`
+  z Node) kiedyś można pokusić się o gotowe specyfikacje biblioteczne w hhhop
+  (katalog „stdlib specs” dostarczany z toolingiem, dołączany do korpusu §2 —
+  wtedy `call stdlib.crypto.randomBytes()` staje się sprawdzalne); dla modułów
+  **zewnętrznych** raczej nikt tego nie zrobi — pozostają na stałe nieprzejrzyste.
+  Powstaje trójstopniowa skala źródeł: własny `module`/`utility` (pełny kontrakt,
+  sprawdzany) → `stdlib` (środowisko; dziś nieprzejrzysty, docelowo może mieć
+  spec) → `external` (npm itp.; nieprzejrzysty z założenia). Do ustalenia:
+  składnia deklaracji (`external Lodash` / `external module lodash` — nazwa
+  pakietu jako string? wersja?), czy `external` wymaga deklaracji (tak — w
+  odróżnieniu od `stdlib`, żeby lista zależności zewnętrznych była jawna i
+  `hhhop context`/`report` mogły ją pokazać jako „zależności do zainstalowania”),
+  `uses: Lodash` u klienta, `call Lodash.chunk(xs, 2)` bez sprawdzania członka;
+  czy `external` może mieć opcjonalne członki (częściowy kontrakt „to, czego
+  używamy” — jak `component FileSystem` stub w `parser.hhhop`), `throws:`
+  nieznane → `on error` dozwolony. Powiązane: rodzaje w §8 (`service`,
+  utility, `stdlib`, `external` — tabela do przebudowy wg kryterium „model
+  wywołania i źródło”), luka 5.
+- [ ] **Luka 6 z `parser.hhhop` (nullable returns)** — problem: „brak wartości” ma
+  składnię tylko dla pola struktury (`wrapAsGift? bool`, §5.4); w typie
+  zwracanym, `state`/`prop` i parametrze trzeba pisać unię z literałem języka
+  referencyjnego (`-> MemberHeader | null`, `state phase BlinkPhase | null`,
+  `-> StyleId | undefined`). Wady: (1) specyficzne dla ref-langu — take4 używa
+  `null` i `undefined` z różnym znaczeniem prozą, PHP miałby tylko `null`, Rust
+  `Option`; (2) niespójność z `?` (dwie pisownie tego samego konceptu zależnie od
+  miejsca); (3) semantyka niesprecyzowana — `parseMember -> MemberHeader | null`
+  to „nie jest nagłówkiem”, nie błąd (trzeci przypadek obok wartości i `Result`),
+  wyrażony tylko prozą; (4) linter nic nie sprawdza — wołający nie dostaje
+  podpowiedzi „obsłuż brak” (inaczej niż `on X` przy `throws:`/`Result`).
+  Warianty: (1) **`?` po typie** wszędzie: `-> MemberHeader?`, `state phase
+  BlinkPhase?`, `param x Char?`, `T?[]`, `Map<K, V?>`; w strukturze pytanie, czy
+  rozróżniać `name? T` (pole może nie istnieć) od `name T?` (istnieje, może być
+  puste — TS `?:` vs `| undefined`) czy jedno `?` wystarcza (w kontrakcie raczej
+  tak); (2) słowo `optional T` / `T or nothing` — bez znaków specjalnych, dłużej;
+  (3) zostawić unię, ale tylko `null` jako abstrakcyjne „nic” (zakaz
+  `undefined`); (4) włączyć w nowy format wyniku (`-> T fails E`, `-> T or
+  none`, patrz punkt o `Result`). **Rekomendacja:** wariant 1 z jednym `?`
+  (postfix na typie, dozwolony na typie zwracanym, `state`/`prop`, parametrze,
+  polu struktury i argumencie generyka), semantyka „może nie być wartości; nie
+  jest to błąd”; `null`/`undefined` w typach = notice w strict („użyj `?`”);
+  linter: `call` do `-> T?` bez obsługi braku co najwyżej info. Precedencja
+  `?` do dopisania obok luki 7: `Item[]?` (tablica lub nic) vs `Item?[]`
+  (tablica z dziurami) — `?` mocniej niż `|`, słabiej niż `[]`? Po decyzji:
+  §5.4 → nowy §5.x „optional values”, `TypeExpressionParser.parsePostfix`
+  (`?` obok `[]`), `TypeNodeKind.optional` w `ast.hhhop`, linter, tree-sitter,
+  przepisanie `| null` w `lab/hhhop/parser.hhhop` i take4, fixtures.
+- [ ] **Luka 7 z `parser.hhhop` (precedencja `|` vs `->`)** — problem: §5.2 (unia
+  „anywhere a type name may be used”) i §4 (`fn() -> T`) nie mówią, jak się
+  składają; `state dismissHandler fn() -> void | undefined` (take4:344) czyta się
+  jako A: `fn() -> (void | undefined)` albo B: `(fn() -> void) | undefined` — autor
+  chciał B („unset until attachDismiss”), implementacja (`PrecedenceRule`,
+  rozbieżność 4) daje A: `->` bierze wszystko do końca tekstu, B wymaga nawiasów.
+  Oba czytania to poprawne typy, więc nikt nie zgłosi pomyłki. Trzecia rola `->`
+  — nagłówek operacji (`op f(cb fn() -> void) -> bool | null`) — rozstrzygana
+  składnią nagłówka (strzałka za nawiasem parametrów), ale pokazuje, że `->` ma
+  dwie role. Argumenty: A jak TS/Rust (`->`/`=>` do końca; częste `fn() -> Item
+  | null` działa, rzadsza unia funkcji wymaga nawiasów), koszt: „callback albo
+  nic” — częste w kontraktach — wymaga nawiasów, których nikt nie postawi; B
+  psuje `fn() -> Item | null`. Obserwacja: oba realne przypadki to „X albo brak”
+  = luka 6; postfixowe `?` na typie funkcyjnym też wymagałoby nawiasów przy A,
+  ale `?` przy **nazwie** (`state dismissHandler? fn() -> void`, jak §5.4) omija
+  konflikt. **Rekomendacja:** ratyfikować A; (1) opcjonalność pola/parametru/
+  state przez `?` przy nazwie, żeby najczęstszy przypadek nie potrzebował
+  nawiasów; (2) linter strict: `null`/`undefined` wewnątrz typu zwracanego typu
+  funkcyjnego bez nawiasów → notice „czy na pewno typ zwracany?” (łapie
+  take4:344); (3) w specu parsera doprecyzować, że `parsePrimary` sprawdza `fn(`
+  przed podziałem po `|` (rozbieżność 4); (4) do §5.2 jednozdaniowa reguła
+  precedencji: postfiksy (`[]`, `?`) najmocniej, `|` grupuje typy, `->` w
+  `fn(...) -> R` bierze `R` do końca lub do zamykającego nawiasu.
+  **Decyzja właściciela (2026-08-15): przy wątpliwościach rozstrzyga TypeScript**
+  — reguła A jest zgodna z TS (`() => void | undefined` = funkcja zwracająca
+  `void | undefined`; unia wymaga nawiasów), więc obowiązuje; ta sama zasada
+  („jak TS”) dla pozostałych wątpliwości precedencji (`?`, `[]`, generyki).
+  Po decyzji: §5.2, `parser.hhhop` (`PrecedenceRule` → ratyfikowana), luka 7
+  zamknięta, poprawić take4:344 na `(fn() -> void) | undefined` lub `?` przy
+  nazwie, fixtures.
+- [ ] **Luka 8 z `parser.hhhop` (`//` w prozie)** — problem: §3.2 „`//` starts a
+  comment” bezwarunkowo, więc `~ see http://example.com` → `~ see http:`; to samo
+  dla ścieżek `//server/share`, operatora `//` we fence, regexpa `/https?:\/\//`,
+  `const BASE_URL string = 'http://…'`. Implementacja (`splitComment`) poszła
+  dalej niż spec, ale nie do końca: chroni fence, cudzysłowy i regexp
+  (heurystyka: `/` po białym znaku — krucha: `a / b // c`), a w prozie nadal
+  tnie (`lexer.hhhop`: „known limitation”). Reguła jest już niejednorodna
+  (trzy wyjątki nieopisane w specu), a najczęstszy przypadek — URL w prozie —
+  nie działa. Kontekst: decyzja „`//` nie niesie treści specu” — komentarz
+  w środku linii `~` jest konstrukcją o małej wartości (notatkę można dać w
+  linii nad), a `//` jako **treść** prozy (URL) jest realne i częste.
+  Warianty: (1) status quo specu, URL-e we fence/cudzysłowie — tanie, zaskakujące,
+  niezgodne z implementacją; (2) w liniach `~` (i fence/cudzysłów/regexp) `//`
+  nigdy nie jest komentarzem — komentarz tylko po kodzie; koszt: proza bez `~`
+  (§3.3) jest dla lexera nieodróżnialna od kodu (`increase amount // TODO`) —
+  cięcie poza `~`-liniami + rada strict `proseWithoutTilde` przy `//`;
+  (3) **`//` jest komentarzem tylko na początku linii lub po białym znaku**
+  (` //`) — jedna reguła dla całego pliku, `http://x` przeżywa wszędzie, ` // note`
+  działa wszędzie (także w prozie), heurystyka regexpa staje się zbędna (fence
+  i cudzysłów warto zostawić); koszt: `x//y` bez spacji nie jest komentarzem —
+  akceptowalne; (4) jawny marker dla komentarzy w treści — nie.
+  **Rekomendacja:** wariant 3 (+ ochrona fence/cudzysłowów, − heurystyka
+  regexpa) — jednorodny, zgodny z „komentarz to dekoracja” (dekorację zawsze
+  da się oddzielić spacją), naprawia URL-e we wszystkich rodzajach linii;
+  opcjonalnie połączyć z 2 jako radą strict („komentarz w linii prozy — przenieś
+  nad”). Po decyzji: §3.2 (zdanie o białym znaku i o fence/cudzysłowie),
+  `lexer.hhhop` `#CommentIsDoubleSlash` do przepisania (przykład z `http:` z
+  „known limitation” staje się testem pozytywnym), `lexer.mts` + testy,
+  tree-sitter (regułka komentarza), luka 8 zamknięta.
+- [ ] **Luka 10 z `parser.hhhop` (forma „tylko typ” parametru) — decyzja właściciela
+  (2026-08-15): wariant 4 „zawsze słownik”** — w nagłówku `op`/`fn`/`when`/
+  `constructor`/`init` **pojedyncze słowo w nawiasie to zawsze nazwa** (forma 2,
+  typ ze słownika `param` §5.6); forma 3 „tylko typ” (`fn noop3(ItemAmount)`)
+  znika z §11.3 — zostaje dopuszczalna tylko wewnątrz typów funkcyjnych
+  (`handler fn(Item) -> void`, §4), gdzie nazwa jest opcjonalna i nie ma
+  słownika. Problem, który to zamyka: formy 2 i 3 są składniowo nieodróżnialne
+  (`fn f(item)` vs `fn f(Item)`), spec nie nadaje wielkości liter znaczenia,
+  a implementacja (`HeaderParser.parseParameter`) używała heurystyki „wielka
+  litera lub typ wbudowany = typ, mała = nazwa” + linter `undeclaredType` dla
+  `nameOnly` bez `param` — czyli wymuszała konwencję nieopisaną w specu i pękała
+  przy typach z małej (`type itemId string`), nazwach z wielkiej w słowniku,
+  innych konwencjach języków referencyjnych. Odrzucone: (1) ratyfikacja
+  heurystyki (uzależnia język od wielkości liter), (2) osobna pisownia `_ Item`
+  (nowy znak), (3) = to samo co 4. Zysk: brak niejednoznaczności bez nowej
+  składni, kontrakty z nazwanymi parametrami (czytelniejsze dla implementora
+  i AI), prosta reguła lintera. Skutki: §11.3 (trzy formy: `name Type`, `name`,
+  `name Type = default`; uwaga o typach funkcyjnych), `HeaderParser.parseParameter`
+  (usunąć heurystykę: jedno słowo → `nameOnly` zawsze; `Item[]`/`Map<…>`/`fn(`
+  jako jedno „słowo” bez nazwy → `malformedParameter` „parametr wymaga nazwy”),
+  `ParamForm.typeOnly` w `ast.hhhop` (usunąć albo zostawić tylko dla
+  `TypeNode` funkcyjnego), linter (`undeclaredType` bez wyjątku na wielką
+  literę), spec Appendix A (`noop3` do usunięcia), fixtures, tree-sitter,
+  luka 10 zamknięta. Powiązane: punkt o konwencji „typy z wielkiej” traci
+  argument z luki 10 (zostaje czysto stylistyczny, strict).
+- [ ] **Luka 11 z `parser.hhhop` (zasięg słownika `param` między plikami)** —
+  problem: §2 czyta cały katalog jako jedną specyfikację bez importów, §5.6 mówi
+  „module-level dictionary”, ale *module* nie jest zdefiniowany (plik? katalog?
+  korpus?). Nieokreślone: (1) czy słownik jest współdzielony — `lexer.hhhop`
+  deklaruje `param file/text/lines`, `parser.hhhop` ich używa bez redeklaracji
+  i działa tylko dlatego, że linter buduje jeden indeks nad korpusem;
+  (2) redeklaracja w innym pliku — błąd / przesłanianie / scalanie; dziś linter
+  daje `duplicateDeclaration` **nawet przy identycznym typie**, co przy braku
+  importów nie skaluje się (dwa niezależne podprojekty w jednym drzewie: `param
+  name string` vs `param name PersonName` → konflikt plików, które nic o sobie
+  nie wiedzą; sprzeczne też z decyzją, że nazwy parametrów mogą się powtarzać);
+  (3) `param` ma własną przestrzeń nazw (linter grupuje osobno) — sensowne,
+  nieopisane. Kontekst: decyzja o `param` lokalnym w komponencie tworzy hierarchię
+  komponent → ??? → korpus; środkowy szczebel (plik) to właśnie ta luka.
+  Warianty: (1) jeden globalny słownik, redeklaracja = błąd (status quo) — nie
+  skaluje się; (2) globalny ze scalaniem: ta sama nazwa + ten sam typ = jeden
+  wpis, różny typ = błąd — łagodzi, ale nadal globalny konflikt; (3) **zasięg
+  plikowy z globalnym fallbackiem**: wpis w pliku przesłania inne pliki; nazwa
+  bez wpisu lokalnego szukana w korpusie — dokładnie jeden wpis → bierze,
+  kilka różnych → error na **użyciu** „ambiguous param `name`; declare it in
+  this file”; skala komponent → plik → korpus; (4) tylko plikowy — przewidywalny,
+  ale sprzeczny z duchem §2 i wymusza powtarzanie. **Rekomendacja:** wariant 3
+  + z wariantu 2: identyczne wpisy w kilku plikach (`param file FilePath`) to
+  dozwolona redundancja (ani błąd, ani notice); `param` ma własną przestrzeń
+  nazw (dopisać). Uwaga: to pierwsze miejsce, gdzie „plik” staje się jednostką
+  znaczącą — §2 dotąd tego unikał; jeśli właściciel woli „plik bez znaczenia”,
+  zostaje wariant 2. Skutki: §5.6 (zasięgi i rozwiązywanie), §2 (pierwszy konkret
+  modelu katalogowego), linter (`duplicateDeclaration` dla `param` → konflikt
+  typów w tym samym zasięgu = error, ten sam typ = OK, dwuznaczność między
+  plikami = error na użyciu; `undeclaredType` przez resolver), `context.mts`
+  (indeks `params` per plik + korpus), `ast.hhhop`/`parser.hhhop`
+  (`Specification.resolveParam(name, file, component)`), `hhhop context <Klasa>`
+  pokazuje używane wpisy słownika, fixtures (dwa pliki z tą samą nazwą: ten sam
+  typ / różny typ / lokalne przesłonięcie), luka 11 zamknięta.
+- [ ] **Luka 12 z `parser.hhhop` (diagnostyki z prywatnych helperów)** — problem:
+  każda klasa parsera ma `uses: DiagnosticSink` i **19 razy** `effects: ~ may
+  report …` pod helperami, bo §12.3 wymaga `effects:` albo `purity`, a append do
+  sinka czysty nie jest. Szum: linia nie mówi nic ponad `uses:` + fakt, że helper
+  parsuje. Głębsza przyczyna: `effects:` (§12.3 „impact on the environment” —
+  obchodzi wołającego) zlepione z efektem innej klasy — wewnętrznym,
+  kumulatywnym, jednorodnym, przewidzianym z definicji (sink diagnostyk, logger,
+  metryki, tracer). `purity` jest binarna, nie ma „czysta poza X”; cenna
+  informacja (które kody helper zgłasza) tkwi w prozie. Warianty: (1) named
+  `reports` — domenowe, nie pomoże loggerowi; (2) `guarantees purity except
+  DiagnosticSink` — ogólne, ale nowa składnia nagłówka sekcji; (3) **klasowe
+  `effects:`** — domyślne efekty każdej operacji, dziedziczone; `purity` na
+  operacji nadpisuje; (4) komponent-sink „przezroczysty dla czystości” (`sink
+  DiagnosticSink` / etykieta) — elegancko, ale definicja czystości „z dziurą”
+  w cudzym pliku, sprzeczne z „kontrakt na wierzchu”. **Decyzja właściciela
+  (2026-08-15): `guarantees semi-purity`** (obok `purity`; ewentualnie
+  `strict-purity` jako alias ścisłej) — nowy wpis w katalogu named guarantees,
+  zero nowej składni (myślnik w nazwie do dopuszczenia w `parseSectionHeader`).
+  Interpretacja jest jasna i **nie wymaga nazywania, czego dotyczy**: biznesowo
+  operacja jest czysta (żadnego efektu, który obchodzi wołającego lub domenę),
+  technicznie coś może się zdarzyć — zapis do loga, raport do sinka diagnostyk,
+  metryka. Na tym poziomie abstrakcji „poza czym” nie jest istotne; jeśli autor
+  chce, dopisze prozą (`guarantees semi-purity: ~ reports to DiagnosticSink`).
+  Konsekwencje: `semi-purity` spełnia regułę §12.3 tak jak `purity` (operacja
+  z `semi-purity` nie potrzebuje `effects:`); **`semi-purity` + `effects:` w jednej
+  operacji jest legalne** (właściciel, 2026-08-15) — `effects:` opisuje wtedy
+  te techniczne efekty (np. `~ writes to the audit log`), a `semi-purity` mówi,
+  że biznesowo nic się nie zmienia; `purity` + `semi-purity` razem — error
+  (sprzeczne); `purity` + `effects:` — error jak dotąd. Linter nie sprawdza, do czego helper pisze — to świadomie
+  deklaracja intencji, nie mechanika. Odrzucone/odłożone: klasowe `effects:`
+  (wariant 3) i `purity except X` (wariant 2) — niepotrzebne, skoro semi-purity
+  wystarcza; lista kodów jako kontrakt (`reports:`) — nie deklarować, wyliczać
+  w `dump`/`context` z kroków. Skutki: §12.2 (katalog: `purity`, `semi-purity`,
+  `idempotency`; definicja „business-pure, technically may log/report”; myślnik
+  w nazwie), §12.3 (semi-purity zwalnia z `effects:`), §18 (reguły kombinacji),
+  `NamedGuarantee` w `ast.hhhop`, linter (`purityVsEffects` rozszerzone),
+  przepisanie 19 linii `effects: ~ may report …` w `parser.hhhop` na
+  `guarantees semi-purity` (część helperów jest już `purity` — sprawdzić, czy
+  słusznie), take4 (operacje z logowaniem), fixtures, luka 12 zamknięta.
+- [ ] **Nowy feature: sekcja `logs:`** (właściciel, 2026-08-15) — opisuje **biznesowe
+  wymogi logowania** operacji: co ma zostać zalogowane, kiedy (sukces/porażka/
+  próba), na jakim poziomie, jakie pola (np. `~ on success: info, userId and
+  cartId`, `~ on TooMuch: warning with requested amount`); to kontrakt dla
+  implementora i audytu, nie opis mechaniki loggera. **Brak `effects:` obniża
+  o 1 poziom severity** — rozumiem: reguła §12.3 „operacja bez `effects:` i bez
+  `purity`” zgłaszana jest o jeden poziom niżej (np. warning → notice), gdy
+  operacja ma `logs:` — bo autor jawnie pomyślał o efektach ubocznych, tylko
+  technicznych; jeśli chodziło o coś innego (np. `logs:` bez `effects:` = własna
+  diagnostyka), poprawić. Do ustalenia: słownik `logs:` (proza? fraza formalna
+  `log <level>: <text>` / `on <X> -> log <level> …` na wzór `on`?), relacja do
+  `semi-purity` (`logs:` + `semi-purity` naturalne — logowanie jest efektem
+  technicznym; `logs:` + `purity` → error), sekcja klasowa `logs:` („każda op
+  loguje wejście”) — analogia do klasowych sekcji, `hhhop context` pokazuje
+  wymogi logowania implementorowi, linter: `logs:` wspominające błąd spoza
+  `throws:`/`Result` → notice. Skutki: §12 (nowa sekcja 12.x), `SectionKind.logs`
+  w `ast.hhhop`, `parseSectionHeader`/`parseSectionBody`, §18 (obniżenie
+  severity), linter, tree-sitter, fixtures. Zależne od punktu o poziomach
+  raportowania (obniżenie „o 1” wymaga zdefiniowanej skali).
+  **Pusta sekcja `logs:` jest dozwolona** (właściciel, 2026-08-15) i znaczy:
+  „wykonanie tej operacji MUSI zostać zapisane w logu” — kształt i formę wpisu
+  wybiera implementacja. To wyjątek od reguły „pusta sekcja to szum” (patrz
+  `emptyLifecycleMember` — pusty `constructor`/`destructor` = warning): tu sama
+  obecność jest nośna, jak `init()` bez treści (§10). Skutki: §12.x („`logs:`
+  with no body: the execution must be logged; the implementation chooses what
+  and how”), linter — `logs:` bez treści **nie** jest diagnostyką (dopisać do
+  reguły o pustych sekcjach, jeśli powstanie ogólna), `hhhop context` pokazuje
+  „must be logged” przy operacji, `dump` — sekcja z zerem linii, nie brak sekcji.
+- [ ] Przejrzeć `ast.hhhop`/`parser.hhhop` pod kątem luki 14: które wyniki są kopią,
+  a które żywym widokiem (`Document.lines`, `DiagnosticSink.drain()`) — po decyzji
+  o `-> view T` (patrz niżej) oznaczyć składnią zamiast prozą.
 - [ ] Decyzja właściciela: reguła §9.2 „parametr nie może nazywać się jak członek”
   łapie idiomatyczne settery — `take4-console.hhhop:276` `op setSymbol(symbol …)`
   przy `state symbol`, `first.hhhop:291` `op login(login …)`. Czy §9.2 ma wyłączyć
@@ -30,9 +786,28 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   `leading`, `DiagnosticSink` dedupe po (code, span, message). Nie poprawione po cichu.
 - [ ] `hhhop dump` pomija `Document.lines` (warstwa bezstratna), żeby JSON był
   strawny — dodać `--lines`, gdy będzie potrzebne narzędziom.
+- [ ] **Review markers (`>:` `>+` `>-` `>~` `>?` `>!`)** — tryb recenzji inline:
+  recenzent duplikuje linię pod oryginałem z prefiksem i edytuje; tooling robi
+  diff AST obu linii, stosuje mechaniczne (rename/retype/parametry z propagacją
+  po całym katalogu), resztę oznacza `>!` dla AI/autora. Decyzje z sesji
+  2026-08-15 spisane w `spec/hhhop-review.md` (Draft 0, do przeglądu; wszystkie
+  pytania z rundy rozstrzygnięte, nowe z implementacji wracają tutaj). Po
+  akceptacji: parser (nowy rodzaj linii), linter (dwa widoki), `hhhop apply` /
+  `--dry-run` / `hhhop review`, ewentualnie odsyłacz w spec v1 §19.
 
 ## Pomysły
 
+- **Zasada projektowa (właściciel, 2026-08-15): hhhop jako checklista/formularz
+  dla autora.** Sekcje (`requires:`, `guarantees:`, `effects:`, `throws:`, `logs:`,
+  `example:`, …) i named guarantees (`purity`/`semi-purity`, `idempotency`)
+  układają się w formularz kontraktu — autor przechodzi po rubrykach i o niczym
+  nie zapomina; puste-a-nośne rubryki (`logs:` bez treści, `init()`, `uses: none`)
+  to zaznaczone „dotyczy, szczegóły dowolne”. To się podoba i ma być świadomym
+  kierunkiem: nowe konstrukcje oceniać też pod kątem „czy to nowa rubryka
+  formularza, czy szum”; strict = „formularz wypełniony w całości” (brakujące
+  rubryki jako notice), `hhhop context`/`report` mogą pokazywać stan wypełnienia
+  per operacja. Warto kiedyś spisać kanoniczną kolejność rubryk (szablon
+  operacji) do specu jako zalecenie i do edytora jako snippet.
 - **Zakaz pustego `constructor` i `destructor`; pusty `init` dozwolony** (właściciel,
   2026-08-15). Pusty = zadeklarowany, ale bez żadnej sekcji kontraktu. Sama obecność
   `constructor()`/`destructor()` bez treści nic nie mówi (domyślny konstruktor
