@@ -6,6 +6,19 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
 
 ## Todo
 
+- [ ] **Odłożone propozycje rozluźnień dla komfortu autora** (sesja 2026-08-16,
+  po recenzji spec-v1; dwie z listy weszły do spec: default w polu struct
+  implikuje opcjonalność §5.4, gołe `emit E` §13): (1) **`deferred` wyliczane
+  dla `fn`/`hlpr`** — jak efektywne `throws:`/`on fail`; `op` deklaruje jawnie,
+  jawne+wyliczone = redundancja-warning (§14); (3) **diagnostyka „brak
+  `effects:`/`purity`/`semi-purity`" tylko w trybie strict** — zamyka też
+  pytanie B.1 z Appendix B (§12.3, §18); (4) **powtórzony nagłówek w override:
+  zgodny z rodzicem = warning zamiast błędu, niezgodny = błąd** (§15.2, §18);
+  (6) **rodzina redundancja-warningów (`throws:`+`throw`, `uses:`+`call`,
+  `listens:`+`when`, `states:`+`transition`) przeniesiona do strict** (§18).
+  Rozważone i odrzucone w sesji: opuszczanie `()` w bezargumentowych
+  nagłówkach (kolizja ze składnią override §15.2), luzowanie JSON-a w `const`
+  (§5.5 celowo sztywny).
 - [ ] `linter.hhhop` — spec lintera w hhhop (reguły §18), tak jak parser ma swój
   spec. Implementacja już istnieje (`tooling/hhhop-cli/src/linter/`), więc to
   odwrotny dogfooding: spisać w hhhop to, co kod już robi, i zobaczyć, czego język

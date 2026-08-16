@@ -52,7 +52,7 @@ hhhop is designed around an asymmetric pair of roles:
   classic OOP keywords. A reader who knows TypeScript should read hhhop
   "for free". Original inventions are limited to areas where no established
   notation exists (prose markers, labels, placeholders (`TBD`, `IMPL`, `IDC`,
-  `IDK`, `PICK`), contract sections).
+  `IDK`, `PICK`, `REF`, `NT`), contract sections).
 
 A consequence used throughout this document: **where TypeScript has a settled
 notation, hhhop takes it verbatim** (`|` unions, `?` optionality, `Map<K, V>`,
@@ -67,9 +67,10 @@ supported.
 - The keyword `import` is **reserved** for a future version; do not use it as an
   identifier.
 - This whole-directory model is provisional and may change.
-- The file is a meaningful unit in exactly one place: the `param` dictionary
-  resolves component → file → corpus (§5.6). Everything else ignores file
-  boundaries.
+- The file is a meaningful unit in exactly three places: the `param`
+  dictionary (§5.6) and `ref` notes (§5.7) resolve component → file → corpus,
+  and a top-level `additions:` section (§20.1) covers only its own file.
+  Everything else ignores file boundaries.
 
 ## 3. Lexical conventions
 
@@ -154,7 +155,10 @@ requires:
 	#ItemExists item.id exists in catalog
 ```
 
-A label may appear anywhere in the line, including mid-text.
+A label may appear anywhere in the line, including mid-text. Elsewhere the
+labeled line is referenced with `SEE.<name>` (`SEE.ItemExists`), a marker in
+the `REF`/`NT` style (§3.6). Defining the same label twice in the corpus is
+an error, as is a `SEE` reference to a label that is never defined.
 
 ### 3.6 Placeholders: `TBD`, `IMPL`, `IDC`, `IDK`, `PICK`, `REF`, `NT`
 
@@ -207,6 +211,10 @@ part of the shape is delegated), and a trailing placeholder line inside a
 `struct` means "further fields, the decision's owner decides" — an open
 struct.
 
+The marker words — `TBD`, `IMPL`, `IDC`, `IDK`, `PICK`, `REF`, `NT`, and
+`SEE` (§3.5) — are **reserved**: declaring one as an identifier (a type, an
+error, a member, a parameter, a label…) is an error.
+
 How each placeholder behaves in the project phase is described in §22.
 
 ## 4. The reference language
@@ -223,7 +231,7 @@ in effect, all TypeScript types are available: `Map<K, V>`, `Array<T>`,
 `reference lang` also selects the default language of fence fragments (§3.4).
 
 **Common types.** Regardless of the reference language, the following are always
-valid: `integer`, `float`, `string`, `Array<T>`, `T[]`, `fn() -> void`
+valid: `bool`, `integer`, `float`, `string`, `Array<T>`, `T[]`, `fn() -> void`
 (function types, written with `->`).
 
 ## 5. Types
@@ -260,7 +268,8 @@ The known constraints:
 | `T[]` | `minItems`, `maxItems`, `nonEmpty`, `unique` |
 
 Arguments are comma-separated words; a `regexp` is written bare, without
-quotes, and applies to the **whole** value (the `ItemId` example splits its
+quotes, and matches anywhere in the value — anchor with `^` and `$` when the
+pattern is meant to cover the **whole** value (the `ItemId` example splits its
 rules across several lines purely for illustration). A constraint the
 catalog does not name is expressed as prose — a `~` line among the
 constraints (`~ divisible by the tenant's page size`) — which tooling
@@ -276,7 +285,10 @@ type Identifier integer | string
 
 ### 5.3 Enumerations: `enum`
 
-An `enum` declares its base type and a closed set of named members.
+An `enum` declares its base type and a closed set of named members. Member
+names must be unique within the enum — a repeated name is an **error**;
+repeated *values* are legal. The base type is `string` or `integer` —
+nothing else.
 
 **Multi-line form.** For string enums the rule is: *the first word is the member
 name, everything after it is the value* — multi-word values need no quotes:
@@ -315,21 +327,23 @@ enum Flag integer
 	append 4
 	delete 8
 
-enum SecondaryFlag integer allowed 1, denied 2, unknown 4
+enum SecondaryFlag integer allowed = 1, denied = 2, unknown = 4
 ```
 
 ### 5.4 Structures: `struct`
 
-`struct` declares a record of typed fields. A `?` after the field's type marks
-the field optional (§5.8); an optional field may additionally carry a default
-value:
+`struct` declares a record of typed fields; a repeated field name is an
+**error**. A `?` after the field's type marks
+the field optional (§5.8). A default value implies optionality, as in
+parameters (§11.2) — an explicit `?` next to a default is redundant but
+legal:
 
 ```
 struct Item
 	id ItemId
 	amount ItemAmount
 	wrapAsGift bool?
-	addDecorativeRibbon bool? = false
+	addDecorativeRibbon bool = false
 ```
 
 Optionality is abstract — "the value may be absent". How an implementation
@@ -364,6 +378,9 @@ deliberate departure from "no special characters": it buys validation against
 the declared type for free (`string[]` ↔ an array of strings, a `struct` ↔ an
 object with its fields, an enum member ↔ its name as a string). YAML was
 considered and rejected — a second parser and its guessing pitfalls.
+A value that does not parse, does not match the declared type, or violates
+its constraints (§5.1) is an **error** — a constant's value is fully known,
+so everything about it is checkable.
 
 ### 5.6 The parameter dictionary: `param`
 
@@ -499,7 +516,7 @@ The phrase `on fail` after the return type lists the errors the operation may
 header `on fail` comes last: `-> deferred view T on fail X`.
 
 ```
-	fn tryToStore() -> bool on fail WriteError | InnyError
+	fn tryToStore() -> bool on fail WriteError | OtherError
 		should:
 			return result with error on failure
 			throw ConnectionError when can't connect to cart db
@@ -532,8 +549,8 @@ may (or must, where the contract demands it) describe per-error handling with
 		steps:
 			call .tryToStore()
 				on WriteError -> log to console
-				on InnyError -> log to console
-				on ConnectionError -> fail with DodatkowyBlad
+				on OtherError -> log to console
+				on ConnectionError -> fail with ExtraError
 				on error -> TBD
 ```
 
@@ -587,13 +604,19 @@ class as a literal code artifact:
 | `component` | a technically unspecified part of the system |
 | `executable` | a binary to run |
 | `service` | a long-lived, single-responsibility instance called in-process by other components (e.g. wired via DI) |
-| `utility` | a container of pure, stateless functions — no instance; it declares no `state`, `prop`, `init` or `deinit` |
+| `utility` | a container of pure, stateless functions — no instance; it declares no `state`, `prop`, `readonly`, `init` or `deinit` |
 | `external` | a module from outside the project (an npm package, …) — opaque by design; see below |
 | `pattern` | a project-level pattern template — never instantiated, absent from the dependency graph; exists only to be adopted with `follows` (§15.1) |
+| `app` | the application being written, as a whole — the root of the dependency graph; at most one per corpus; see below |
 
 Throughout this document, **component** means a declaration of *any* kind
 from this table — a rule stated for components applies to `class`, `api`,
 `component`, `executable` alike, unless it names a specific kind.
+
+**`utility`** members are implicitly pure: every `op`/`fn`/`hlpr` behaves as
+if it declared `guarantees purity` — writing it out is redundant, and an
+`effects:` section, an `emits:` section, or a body `emit` in a `utility`
+member is a **contradiction** (§12.3).
 
 Directly under the component header, prose is welcome as the component's
 **description**. Describe the component's task and purpose in at most four
@@ -633,13 +656,35 @@ pattern Singleton
 	op getInstance() -> Self
 		guarantees:
 			~ always returns the same instance
+			~ static: callable without an instance (the prose route of §23)
 
 class Config follows Singleton
 ```
 
 Patterns live in the corpus like everything else (§2) — a `patterns.hhhop`
 file is a natural home; `follows` naming an undeclared pattern is the usual
-undeclared-name error.
+undeclared-name error. `follows` is also the **only** relation a pattern
+enters: naming one in `uses:`, as a `call`/`use` target, or after
+`extends`/`implements`/`satisfies` is an error — a pattern is a template,
+not a component to depend on.
+
+**`app`** denotes the application under specification as a whole — the
+product the corpus (§2) describes. At most one `app` per corpus; a second
+declaration is an error. It is the root of the dependency graph: `app` may
+depend on project components (`uses:`, `call`, `use`), but nothing depends
+on it — `app` in a `uses:` section, as a `call`/`use` target, or after
+`extends`/`implements`/`satisfies` is an error, the mirror image of the
+`pattern` rule. Its `op`s are the application's outward capabilities;
+prose and delegation (`use X`, `call X.m()`) are their natural body.
+
+`app` is also the natural home for **environment events**: signals
+(`SIGINT`, `SIGUSR1`), process lifecycle, and their kin arrive on an
+implicit environment channel that — like `stdlib` — needs no `bus`,
+`channel`, or `event` declaration. They are handled with ordinary `when`
+members (§17); their payload is whatever the environment delivers —
+describe it in prose. Such handlers are legal **only in `app`**; tooling
+should collect them, alongside `stdlib` calls, as the spec's assumptions
+about the environment.
 
 The catalog of kinds is not yet closed, but it is meant to be *defined*, not
 arbitrary; the criterion for adding a kind is its invocation model and the
@@ -660,6 +705,11 @@ imposes hard restrictions:
 - **No `deferred`.** A promise (or its equivalent) does not survive the
   environment boundary; asynchrony of the transport is not part of the
   operation's contract (§14).
+- **No `view`.** A live view of component state does not survive
+  serialization; an `api` result is inherently a snapshot the caller owns
+  (§11.4).
+- **No `&` parameters.** The operation receives a serialized copy, so a
+  mutation could never reach the caller's object (§11.2).
 
 ### 8.2 Dependencies: `uses:`
 
@@ -770,7 +820,9 @@ normal, and the `param` dictionary (§5.6) actively encourages it.
 statement of intent, not of access control: how (and whether) the target
 language enforces it is the implementor's decision (§21). Both share the same
 header shape — `name(parameters) -> ReturnType` — and the same contract
-sections (§12).
+sections (§12). The return type may be omitted: a header without
+`-> ReturnType` reads as `-> void` — the natural form for operations that
+return nothing.
 
 `hlpr` declares a **helper**: a small function that is not part of the main
 data flow. It shares the header shape and contract sections of `op`/`fn`, and
@@ -820,12 +872,8 @@ operation **mutates the passed object** (the C++/PHP by-reference convention):
 the reference after the call (a callback, a configuration object) is a separate
 axis — state it in prose.
 
-> **Invalid example** — a default value does not excuse the return type; omitting
-> `->` and the return type here is an error:
->
-> ```
-> 	fn optionalParam(amount ItemAmount = 30)    // ✗ missing return type
-> ```
+> `fn optionalParam(amount ItemAmount = 30)` — with the return type omitted
+> the header is legal and reads as `-> void` (§11.1).
 
 ### 11.3 Overloading
 
@@ -873,10 +921,11 @@ the first line, indented children follow. The colon itself is dropped only
 when nothing follows at all (`guarantees purity`, §12.2).
 
 A section may be split into several blocks of the same kind — they are read
-as **one section**, concatenated in source order; this is not an error. The
-rule covers component-level sections too: `uses:` in two places is the union,
-`states:` is the sum of the transitions, `throws:`/`emits:` the sum of the
-names. `uses: none` alongside named entries is a **contradiction**. The
+as **one section**, concatenated in source order; this is not an error —
+`throws:`/`emits:` under one operation sum their names. The rule covers
+component-level sections too: `uses:` in two places is the union, `states:`
+is the sum of the transitions. `uses: none` alongside named entries is a
+**contradiction**. The
 relative order of *different* sections carries no meaning.
 
 ### 12.1 `requires:` — obligations of the caller
@@ -980,6 +1029,10 @@ Marks the item as deprecated and **must** describe the replacement:
 
 Tooling: builds the chain of deprecated usages.
 
+An **empty** `deprecated:` is an error — unlike `logs:` (§12.11), the
+section has no meaningful empty form; without a replacement the reader is
+told only "don't", never "what instead".
+
 ### 12.7 `throws:`, `emits:`
 
 Declared-effect lists tying an operation to the error catalog (§6.2) and the
@@ -1026,7 +1079,10 @@ class DbSession
 The example reads: first `connect`, then any number of `query`/`execute`,
 then `close` — and `close` is required, because the expression does not mark
 it optional. Callers must invoke the operations in an order the expression
-accepts; the implementor may rely on it. As anywhere, prose can stand in for
+accepts; the implementor may rely on it. Every name in the expression must
+be an `op` the component declares or inherits (`extends`, `implements`,
+`follows` — §15) — an unknown name is the usual undeclared-name error. As
+anywhere, prose can stand in for
 the expression (`protocol: ~ close after every session`).
 
 `protocol:` is meant for **linear lifecycles**. When the rules outgrow one
@@ -1070,7 +1126,7 @@ of formal phrases; anything else is prose (with optional `~`, §3.3).
 | `if <condition> -> <action>` | single-line conditional action |
 | `iterate over <xs> as <x>` | loop over `<xs>` — a known identifier or prose — with the loop's body indented underneath (like under `if`); `as <x>` is optional and names the element |
 | `throw X` | raise exception `X` at this point (§6.2) |
-| `emit E(payload)` | emit event `E` with the given payload at this point (payload must match the event's payload type) |
+| `emit E(payload)` | emit event `E` with the given payload at this point (payload must match the event's payload type); a bare `emit E` leaves the payload's source to the implementor |
 | `fail with X` | return error `X` as the failure outcome (§6.3) |
 | `return <value>` | return a value: a literal, a known identifier, prose (`return ~ the sorted list`), or a fence |
 | `return` | return without a value — early exit; the natural form for `-> void` |
@@ -1086,8 +1142,9 @@ prose, exactly as if `call` were written. A bare `method(args)` — no dot, no
 prefix — remains prose.
 
 **Identifier capture in prose.** Inside step lines, words that match a `state`,
-`prop`, or `param` name are treated as references to them — `contents push`
-refers to the `contents` property.
+`prop`, `readonly`, `param`, or `const` name are treated as references to
+them — `contents push` refers to the `contents` property, `> MAX_AMOUNT` to
+the constant.
 `iterate over lines as line` introduces `line` the same way, scoped to the
 loop's indented body.
 
@@ -1114,7 +1171,7 @@ environment boundary (§8.1).
 
 ## 15. Inheritance and interfaces
 
-### 15.1 The three relations
+### 15.1 The relations
 
 | Keyword | Meaning |
 |---|---|
@@ -1122,6 +1179,9 @@ environment boundary (§8.1).
 | `implements` | inherits the definition, provides its own implementation |
 | `satisfies` | "accidentally" conforms to an interface |
 | `follows` | adopts a `pattern` (§8): the pattern's members join the component's contract |
+
+The relation graphs must be acyclic: a component that reaches itself through
+any chain of `extends`/`implements`/`follows` is an error.
 
 ### 15.2 Overriding
 
@@ -1153,8 +1213,10 @@ class LimitedCart extends ShoppingCart
 ### 15.3 `interface`
 
 An interface is described like a class but may contain only `op`, `readonly`,
-and `prop` members. Its operations may carry a `should:` section but never
-`steps:` — an interface constrains *what*, not *how*:
+and `prop` members, plus component-level `invariants:` (§12.8). Its
+operations may carry `should:` and `must:` sections but never `steps:` — an
+interface constrains *what*, not *how*, and ordering the implementation's
+elements is already *how*:
 
 ```
 interface ItemContainer
@@ -1181,7 +1243,9 @@ class UserStateManager
 Two formal phrases connect operations to the machine:
 
 - in `requires:` — `state is <name>`: the operation may only be invoked in that
-  state;
+  state. The name must belong to the component's state graph (defined below) —
+  an unknown name is the usual undeclared-name error; unlike `transition to`,
+  `state is` never introduces a state;
 - in `steps:` — `transition to <name>`: the point where the state changes. The
   transition does not have to be pre-declared: the component's state graph is
   the union of the `states:` chains and the `transition to` phrases in bodies
@@ -1237,8 +1301,8 @@ event. If no handler matches, the event is **ignored** by this component.
 
 The word `otherwise` in place of a filter marks the **default** handler: it
 runs only when no other `when` for that event ran. At most one `otherwise`
-per event; note that alongside an unfiltered `when` (which always runs) an
-`otherwise` can never fire.
+per event. Alongside an unfiltered `when` (which always runs) an `otherwise`
+can never fire — dead code, a **warning**.
 
 ```
 	when AddedToCart(item) if item.amount > 10
@@ -1257,15 +1321,27 @@ Rules stated throughout this document, collected for tooling authors.
 
 | Rule | Section |
 |---|---|
-| referenced type, error, or event is not declared | §5, §6, §7 |
+| referenced type, error, event, channel, bus, or `ref` note is not declared | §5–§7 |
+| duplicate label definition; `SEE` reference to an undefined label | §3.5 |
+| `pattern` referenced outside `follows` (`uses:`, `call`/`use` target, `extends`/`implements`/`satisfies`) | §8 |
+| repeated enum member name; repeated struct field name | §5.3, §5.4 |
+| a marker word (`TBD`, `IMPL`, `IDC`, `IDK`, `PICK`, `REF`, `NT`, `SEE`) declared as an identifier | §3.6 |
+| `state is <name>` naming a state outside the component's state graph | §16 |
+| `protocol:` expression naming an operation the component neither declares nor inherits | §12.10 |
+| empty `deprecated:` section (no replacement described) | §12.6 |
+| `const` value that does not parse, mismatches the declared type, or violates its constraints | §5.5 |
+| cycle in the `extends`/`implements`/`follows` graph | §15.1 |
+| `enum` base other than `string` or `integer` | §5.3 |
+| second `app` declaration in the corpus | §8 |
+| `app` referenced as a dependency (`uses:`, `call`/`use` target, `extends`/`implements`/`satisfies`) | §8 |
+| environment-event `when` handler outside `app` | §8 |
 | redeclared property name; `fn`/`op`/`hlpr` named like a property; parameter named like a member | §9.2 |
 | `set` section under `readonly` | §9 |
 | `effects:` combined with `guarantees purity`; `purity` combined with `semi-purity` | §12.3 |
 | overloading an `op`; overloaded `fn`/`hlpr` headers not grouped | §11.3 |
-| optional parameter (with default) but missing return type | §11.2 |
 | `super.method()` when `method` is not overridden in this class | §15.2 |
 | non-`deferred` function `call`s a `deferred` one (outside `api` ops) | §14 |
-| `api` op that is `deferred`, uses complex types, or throws | §8.1 |
+| `api` op that is `deferred`, returns a `view`, takes a `&` parameter, uses complex types, or throws | §8.1 |
 | override header that repeats parameters or return type | §15.2 |
 | `steps:` inside an `interface` | §15.3 |
 
@@ -1277,6 +1353,7 @@ Rules stated throughout this document, collected for tooling authors.
 | operation with neither `effects:` nor `guarantees purity` (severity TBD) | §12.3 |
 | same error in `throws:` and a body `throw`; same event in `emits:` and a body `emit`; same channel in `listens:` and a `when`; same transition in `states:` and a body `transition to`; in `fn`/`hlpr`: same error in `on fail` and a body `fail with` | §12.7, §16, §17, §6.3 |
 | same dependency in `uses:` and a body `call` | §8.2 |
+| `otherwise` handler alongside an unfiltered `when` for the same event (can never fire) | §17 |
 
 **Tooling metadata** (informative)
 
@@ -1335,9 +1412,11 @@ the project phase, §22). The language defaults:
 | `when` | `no` |
 
 The author overrides the defaults with an `additions:` section — top-level it
-covers the whole corpus (§2), under a component header it covers that
-component. Entries are `<element> <policy>` lines; the more local wins:
-component over document over the defaults above.
+covers **its own file** (it does not carry across files), under a component
+header it covers that component. Entries are `<element> <policy>` lines; the
+more local wins: component over file over the defaults above. Within one
+scope, identical duplicate entries are a permitted redundancy (as in §5.6);
+two different policies for the same element are a **contradiction**.
 
 ```
 additions:
@@ -1440,7 +1519,7 @@ type ItemAmount integer
 struct Item
 	id ItemId
 	amount ItemAmount
-	wrapAsGift bool? = false
+	wrapAsGift bool = false
 
 param itemId ItemId
 
