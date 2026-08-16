@@ -1,0 +1,92 @@
+// ============================================================
+// fastify core — plugins, encapsulation, decorators
+// Source of truth: lab/fastify-src/lib/plugin-override.js, plugin-utils.js,
+//                  lib/decorate.js, avvio (external boundary)
+// ============================================================
+// Fastify's architecture is the encapsulation tree: register() creates a
+// CHILD instance that prototypally inherits the parent's surface, with a
+// fixed set of facilities copied so the child can diverge without touching
+// the parent. Boot ordering is delegated to avvio.
+
+external Avvio
+	~ the boot orchestrator. Contract fastify relies on:
+	~ - register(plugin, opts) enqueues; plugins load strictly in
+	~   registration order, one at a time, each fully (including its own
+	~   nested register calls) before the next — depth-first;
+	~ - after(cb) runs when everything registered SO FAR has loaded;
+	~ - ready(cb) runs when the whole tree has loaded;
+	~ - close(cb) runs onClose handlers in REVERSE registration order;
+	~ - each plugin gets `timeout` ms (option pluginTimeout, default 10000)
+	~   to call its done — otherwise AVV_ERR_READY_TIMEOUT, surfaced as
+	~   FST_ERR_PLUGIN_TIMEOUT (SEE.error-catalog);
+	~ - the instance every plugin receives is produced by an override hook —
+	~   fastify plugs Encapsulation.override in there
+
+type Plugin fn(instance ParsedValue, opts ParsedValue, done fn() -> void) -> void
+	~ callback or async style, like hooks; opts may also be a function
+	~ (instance-aware options, evaluated at load time — avvio feature)
+
+utility Encapsulation
+	~ the override hook: decides whether a plugin gets a fresh child context
+	~ or its caller's context
+	uses: HookStore
+
+	fn override(old ParsedValue, plugin Plugin, opts ParsedValue) -> ParsedValue
+		steps:
+			~ record the plugin in the registered-plugins list; derive its
+			~ display name (explicit metadata, fn name, or source preview)
+			if ~ plugin is marked skip-override (fastify-plugin wrapping)
+				~ push the name onto the CURRENT instance's plugin name chain
+				return ~ old — the plugin shares its caller's context
+			~ child := prototypal copy of old; register child in old's children
+			~ copy-on-write facilities, each via its own build helper:
+			~   Reply and Request constructor pairs (decorators isolated),
+			~   content-type parser set, HookStore (SEE.buildChild),
+			~   schema controller (parent bucket visible, additions local)
+			~ prefix := parent prefix + opts.prefix (exactly one '/' at the
+			~ seam); logLevel/logSerializers overridable per child
+			~ plugin name chain restarts at [name]; registered-plugins list is
+			~ prototypally chained (hasPlugin sees ancestors' plugins)
+			~ error-handler-already-set flag resets (a child MAY set its own)
+			if ~ opts.prefix present -> ~ arrange an encapsulated 404 handler
+				~ for the new prefix (four-oh-four router)
+			iterate over ~ child's onRegister hooks as hook
+				~ hook(child, opts) called with the PARENT as receiver
+			return ~ child
+
+	#SkipOverride ~ the fastify-plugin marker is the single switch between
+		~ "library plugin" (shares context, may decorate the caller) and
+		~ "application plugin" (own context, its additions invisible outside).
+		~ Plugin metadata may also pin: name, expected fastify version range
+		~ (semver-checked at register, FST_ERR_PLUGIN_VERSION_MISMATCH),
+		~ dependencies (names that must be registered before it) and
+		~ decorators it expects to exist.
+
+utility Decoration
+	~ extends instances, Requests or Replies with user members; the reason
+	~ encapsulation must copy Request/Reply constructors per child
+	uses: none
+
+	op decorate(&instance ParsedValue, name string, value ParsedValue, dependencies string[]?) -> self
+		~ adds an own member (or a getter/setter pair when value is
+		~ {getter, setter}); visible to the instance and its FUTURE children
+		~ (prototypal), never to parents or siblings
+		throws: ~ FST_ERR_DEC_ALREADY_PRESENT on an own duplicate;
+			~ FST_ERR_DEC_MISSING_DEPENDENCY when a named dependency is not
+			~ decorated yet; FST_ERR_DEC_AFTER_START once the instance booted
+	op decorateRequest(&instance ParsedValue, name string, value ParsedValue, dependencies string[]?) -> self
+		~ as decorate, but on the child-local Request constructor — every
+		~ request object in this context (and descendants) carries the member
+		must:
+			~ reject a plain reference-type value (object/array) with
+			~ FST_ERR_DEC_REFERENCE_TYPE: such a value would be SHARED between
+			~ all requests; the supported patterns are a per-request assignment
+			~ in an onRequest hook, or a getter
+	op decorateReply(&instance ParsedValue, name string, value ParsedValue, dependencies string[]?) -> self
+		~ mirror of decorateRequest for Reply
+	op hasDecorator(instance ParsedValue, name string) -> bool
+		guarantees purity
+		~ own or inherited; hasRequestDecorator/hasReplyDecorator mirror it
+	op getDecorator(instance ParsedValue, name string) -> ParsedValue
+		~ read with existence check (FST_ERR_DEC_UNDECLARED when absent);
+		~ function decorators come back bound to the instance

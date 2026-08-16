@@ -1,0 +1,27 @@
+// Template: a types module. Replace names, delete what you don't need.
+
+type OrderId string
+	minLen 1
+	maxLen 32
+
+type Amount integer
+	min 0
+
+enum OrderStatus string
+	pending
+	shipped
+	cancelled
+
+struct Order
+	id OrderId
+	amount Amount
+	status OrderStatus
+	note string?
+	TBD
+
+const MAX_ORDERS integer = 100
+
+param orderId OrderId
+
+ref ordering
+	~ describe here the long detail a REF.ordering / NT.ordering points to

@@ -67,6 +67,9 @@ supported.
 - The keyword `import` is **reserved** for a future version; do not use it as an
   identifier.
 - This whole-directory model is provisional and may change.
+- Declaration order carries no meaning: a name may be referenced before its
+  declaration, in the same file or another — the corpus is read as a whole,
+  and recursive references (§5.4) fall out of the same rule.
 - The file is a meaningful unit in exactly three places: the `param`
   dictionary (§5.6) and `ref` notes (§5.7) resolve component → file → corpus,
   and a top-level `additions:` section (§20.1) covers only its own file.
@@ -234,6 +237,13 @@ in effect, all TypeScript types are available: `Map<K, V>`, `Array<T>`,
 valid: `bool`, `integer`, `float`, `string`, `Array<T>`, `T[]`, `fn() -> void`
 (function types, written with `->`).
 
+**Function types are greedy.** Everything after a function type's `->` up to
+the end of the type expression is its return type: `fn() -> A | B` is a
+function returning the union, `fn() -> Item[]` a function returning an
+array — a trailing `[]`, `?`, or `|` never applies to the function type
+itself. To speak about a collection *of* functions, use the generic form:
+`Array<fn(ZodSchema) -> void>`.
+
 ## 5. Types
 
 Type names start with a **capital letter**; parameter and property names start
@@ -274,6 +284,14 @@ rules across several lines purely for illustration). A constraint the
 catalog does not name is expressed as prose — a `~` line among the
 constraints (`~ divisible by the tenant's page size`) — which tooling
 cannot check but the implementor must honor.
+
+**Any base is legal.** The base of a `type` declaration is not limited to the
+bases the table names: any type of the reference language may stand there —
+a function type (`type ParseArgFn fn(string, ItemId) -> bool`), a union
+(§5.2), a generic instance. The constraint catalog applies only to the bases
+the table lists; under any other base a constraint line is prose (`~`) —
+a requirement the implementor must honor and tooling cannot check, exactly
+like an unnamed constraint above.
 
 ### 5.2 Union types
 
@@ -455,6 +473,25 @@ members typecheck for every adopter:
 ```
 	op clone() -> Self
 ```
+
+**Returning the receiver: `-> self`.** Lowercase `self` as the return type
+declares that the operation returns **the very object it was invoked on** —
+the fluent-interface contract (TypeScript's `option(): this`, transliterated
+onto the word hhhop already uses for the receiver, §13):
+
+```
+	op default(value, description string?) -> self
+```
+
+Identity implies liveness, so combining it with `view` is a
+**contradiction**; `-> deferred self` is legal (the receiver arrives later).
+`self` stands only as the whole return type — never in a union. Under
+inheritance it behaves like TypeScript's `this`-type: in an extending or
+adopting component the chain keeps the most derived type. An `api` op cannot
+return `self` (§8.1 — the receiver does not survive serialization). The
+contrast with `Self` above: `clone() -> Self` promises a fresh object of
+this type; `-> view Self` a live view of *some* object of this type; when
+that object is the receiver, say so with `-> self`.
 
 ## 6. Errors
 
@@ -824,6 +861,16 @@ sections (§12). The return type may be omitted: a header without
 `-> ReturnType` reads as `-> void` — the natural form for operations that
 return nothing.
 
+**Never returning.** The reference language's `never` may stand as the return
+type: the operation does not return control normally — every path ends in a
+thrown exception, in terminating the process, or in not terminating at all.
+Code after a call to such an operation is unreachable, and the caller may
+rely on that. `never` is a contract statement, not type algebra: it is legal
+solely as the **whole** return type — never in a union, never after
+`deferred` (a promise of a result that cannot arrive) — and a formal
+`return` step (§13) in the body of a `-> never` operation is a
+**contradiction**.
+
 `hlpr` declares a **helper**: a small function that is not part of the main
 data flow. It shares the header shape and contract sections of `op`/`fn`, and
 its intent is internal, like `fn`. What sets it apart is how it binds the
@@ -877,13 +924,22 @@ axis — state it in prose.
 
 ### 11.3 Overloading
 
-`fn` and `hlpr` may be overloaded — `op` may **not**. Overloaded headers must
-be grouped one directly after another:
+`fn`, `hlpr`, and `op` may be overloaded. Overloaded headers must be grouped
+one directly after another:
 
 ```
 	fn foo() -> bar
 	fn foo(itemAmount) -> baz
 		should: do fn stuff
+```
+
+Each overload is its own contract — sections attach to the header they stand
+under. The canonical use on an `op` is the arity-distinguished
+getter/setter, ubiquitous in fluent APIs:
+
+```
+	op name() -> string
+	op name(str string) -> self
 ```
 
 > **Invalid example** — the snippet above is otherwise erroneous: the types
@@ -1197,6 +1253,9 @@ class LimitedCart extends ShoppingCart
 			super(...)
 ```
 
+When the parent operation is overloaded (§11.3), the bare header overrides
+the **whole group** — hhhop offers no way to override a single overload.
+
 - **`super(...)`** — calls the parent's version of *the method being
   overridden* (here: `add`). The three dots are meaningful: they pass the
   parameters through in declaration order.
@@ -1338,12 +1397,14 @@ Rules stated throughout this document, collected for tooling authors.
 | redeclared property name; `fn`/`op`/`hlpr` named like a property; parameter named like a member | §9.2 |
 | `set` section under `readonly` | §9 |
 | `effects:` combined with `guarantees purity`; `purity` combined with `semi-purity` | §12.3 |
-| overloading an `op`; overloaded `fn`/`hlpr` headers not grouped | §11.3 |
+| overloaded `fn`/`hlpr`/`op` headers not grouped | §11.3 |
 | `super.method()` when `method` is not overridden in this class | §15.2 |
 | non-`deferred` function `call`s a `deferred` one (outside `api` ops) | §14 |
-| `api` op that is `deferred`, returns a `view`, takes a `&` parameter, uses complex types, or throws | §8.1 |
+| `api` op that is `deferred`, returns a `view` or `self`, takes a `&` parameter, uses complex types, or throws | §8.1 |
 | override header that repeats parameters or return type | §15.2 |
 | `steps:` inside an `interface` | §15.3 |
+| `never` in a union or after `deferred`; a formal `return` step in a `-> never` operation | §11.1 |
+| `self` return type in a union or combined with `view` | §5.9 |
 
 **Warnings**
 
@@ -1380,6 +1441,8 @@ implementation that violates them does not conform to the spec:
   implementation needs to modify the value, it works on its own copy.
 - **An operation without `view` must return a fresh copy the caller owns**
   (§11.4) — never a live reference to the component's internal state.
+- **An operation declared `-> self` must return the receiver itself** (§5.9)
+  — the very object it was invoked on, never a copy or another instance.
 - **A parameter with `&` is operated on directly** (§11.2) — the operation
   works on the passed object itself, never on a copy, so any mutation is
   visible to the caller.

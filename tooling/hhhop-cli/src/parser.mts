@@ -35,17 +35,17 @@ import {
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const SECTION_KINDS: ReadonlySet<string> = new Set<SectionKind>([
-	'requires', 'guarantees', 'effects', 'steps', 'should', 'example', 'deprecated',
+	'requires', 'guarantees', 'effects', 'steps', 'must', 'should', 'example', 'deprecated',
 	'throws', 'emits', 'uses', 'listens', 'states', 'invariants',
 ]);
 const COMPONENT_SECTIONS: ReadonlySet<SectionKind> = new Set<SectionKind>(['uses', 'listens', 'states', 'invariants']);
 const NAME_LIST_SECTIONS: ReadonlySet<SectionKind> = new Set<SectionKind>(['throws', 'emits', 'uses', 'listens']);
-const NAMED_GUARANTEES: ReadonlySet<string> = new Set<NamedGuarantee>(['purity', 'idempotency']);
+const NAMED_GUARANTEES: ReadonlySet<string> = new Set<NamedGuarantee>(['purity', 'semi-purity', 'idempotency']);
 const DECLARATION_KEYWORDS: ReadonlySet<string> = new Set<DeclarationKind>([
-	'bus', 'channel', 'event', 'type', 'enum', 'struct', 'const', 'param', 'error',
-	'class', 'api', 'component', 'executable', 'interface',
+	'bus', 'channel', 'event', 'type', 'enum', 'struct', 'const', 'param', 'error', 'ref',
+	'class', 'api', 'component', 'executable', 'service', 'utility', 'external', 'pattern', 'app', 'interface',
 ]);
-const RELATIONS: ReadonlySet<string> = new Set<ComponentRelation>(['extends', 'implements', 'satisfies']);
+const RELATIONS: ReadonlySet<string> = new Set<ComponentRelation>(['extends', 'implements', 'satisfies', 'follows']);
 
 /** Options of the parser. */
 export interface ParserOptions {
@@ -181,6 +181,8 @@ export class Parser {
 			case 'const':
 			case 'param':
 				return this.parseBinding(block, kind);
+			case 'ref':
+				return this.parseRef(block);
 			default:
 				return this.parseComponent(block, kind);
 		}
@@ -249,20 +251,20 @@ export class Parser {
 			return declaration;
 		}
 		declaration.name = match[1] ?? '';
-		const base = (match[2] ?? '').trim();
-		if (base.length === 0) {
-			this.sink.add('error', 'malformedDeclaration', `Type \`${declaration.name}\` has no base type (use TBD if unknown).`, declaration.span);
-		} else {
-			declaration.baseType = this.types.parse(base, declaration.span);
-		}
+		let base = (match[2] ?? '').trim();
 		for (const child of block.children) {
 			if (child.line.kind !== 'code') {
 				declaration.description.push(this.steps.parseLine(child, 'example'));
 				continue;
 			}
-			const constraintMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s+([\s\S]+)$/.exec(child.line.text);
+			// A child line starting with `|` continues a multi-line union base type (gray area; lab convention).
+			if (child.line.text.startsWith('|')) {
+				base = `${base} ${child.line.text}`.trim();
+				continue;
+			}
+			const constraintMatch = /^([A-Za-z_][A-Za-z0-9_]*)(?:\s+([\s\S]+))?$/.exec(child.line.text);
 			if (constraintMatch === null) {
-				this.sink.add('error', 'malformedConstraint', `Constraint line \`${child.line.text}\` must be \`<name> <argument>\`.`, spanOfLine(child.line));
+				this.sink.add('error', 'malformedConstraint', `Constraint line \`${child.line.text}\` must be \`<name> [<argument>]\`.`, spanOfLine(child.line));
 				continue;
 			}
 			const constraint: Constraint = {
@@ -271,6 +273,11 @@ export class Parser {
 				span: spanOfLine(child.line),
 			};
 			declaration.constraints.push(constraint);
+		}
+		if (base.length === 0) {
+			this.sink.add('error', 'malformedDeclaration', `Type \`${declaration.name}\` has no base type (use TBD if unknown).`, declaration.span);
+		} else {
+			declaration.baseType = this.types.parse(base, declaration.span);
 		}
 		return declaration;
 	}
@@ -385,15 +392,18 @@ export class Parser {
 		const span = spanOfLine(line);
 		const [headRaw, ...defaultParts] = splitTopLevel(line.text, '=');
 		const head = (headRaw ?? '').trim();
+		// Open struct (§3.6): a trailing placeholder line means "further fields, the owner decides".
+		if (/^(TBD|IMPL|IDC|IDK|PICK)$/.test(head) && defaultParts.length === 0) return null;
 		const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?\s+([\s\S]+)$/.exec(head);
 		if (match === null) {
 			this.sink.add('error', 'malformedStructField', `Field \`${line.text}\` must be \`<name>[?] <Type> [= <default>]\`.`, span);
 			return null;
 		}
+		const type = this.types.parse((match[3] ?? '').trim(), span);
 		const field: StructField = {
 			name: match[1] ?? '',
-			optional: match[2] !== undefined,
-			type: this.types.parse((match[3] ?? '').trim(), span),
+			optional: match[2] !== undefined || type.kind === 'optional',
+			type,
 			span,
 		};
 		if (defaultParts.length > 0) field.default = defaultParts.join('=').trim();
@@ -433,6 +443,25 @@ export class Parser {
 			this.sink.add('error', 'malformedDeclaration', `\`param ${declaration.name}\` takes no value.`, declaration.span);
 		}
 		this.collectDescription(block, declaration);
+		return declaration;
+	}
+
+	/**
+	 * Parses `ref <name>` — a named note of prose and fences (spec §5.7).
+	 * @param block The block.
+	 * @returns The declaration.
+	 */
+	public parseRef(block: Block): Declaration {
+		const declaration = this.blankDeclaration('ref', block);
+		const match = /^ref\s+([A-Za-z_][A-Za-z0-9_-]*)\s*(?:#\S+\s*)*$/.exec(block.line.text);
+		if (match === null) {
+			this.sink.add('error', 'malformedDeclaration', 'Expected `ref <name>` with no trailing text.', declaration.span);
+			return declaration;
+		}
+		declaration.name = match[1] ?? '';
+		for (const child of block.children) {
+			declaration.description.push(this.steps.parseLine(child, 'example'));
+		}
 		return declaration;
 	}
 
@@ -577,7 +606,7 @@ export class Parser {
 	 * @returns The section (without body), or null.
 	 */
 	public parseSectionHeader(line: LogicalLine): Section | null {
-		const match = /^([A-Za-z]+)(?:\s+([A-Za-z]+))?\s*(:)?\s*([\s\S]*)$/.exec(line.text);
+		const match = /^([A-Za-z]+)(?:\s+([A-Za-z-]+))?\s*(:)?\s*([\s\S]*)$/.exec(line.text);
 		if (match === null) return null;
 		const word = match[1] ?? '';
 		const second = match[2];
@@ -595,7 +624,7 @@ export class Parser {
 		if (second !== undefined) {
 			if (kind !== 'guarantees') return null;
 			if (!NAMED_GUARANTEES.has(second)) {
-				this.sink.add('error', 'malformedNamedGuarantee', `\`guarantees ${second}\` — unknown named guarantee; known: purity, idempotency.`, span);
+				this.sink.add('error', 'malformedNamedGuarantee', `\`guarantees ${second}\` — unknown named guarantee; known: purity, semi-purity, idempotency.`, span);
 			} else {
 				section.named = second as NamedGuarantee;
 			}

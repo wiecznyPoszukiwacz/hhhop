@@ -1,0 +1,110 @@
+// ============================================================
+// fastify core — routing and the route context
+// Source of truth: lab/fastify-src/lib/route.js, lib/context.js,
+//                  lib/four-oh-four.js, lib/head-route.js
+// ============================================================
+
+external FindMyWay
+	~ the radix-tree router. Contract fastify relies on: on(method, url,
+	~ opts, handler, store) registration with ':param', '*' wildcard and
+	~ regexp segments; lookup(req, res) dispatch; find/hasRoute queries;
+	~ constraint strategies (built-in: version via accept-version header,
+	~ host — plus user strategies via addConstraintStrategy, illegal after
+	~ start); options: caseSensitive, ignoreTrailingSlash,
+	~ ignoreDuplicateSlashes, maxParamLength, querystringParser,
+	~ useSemicolonDelimiter, allowUnsafeRegex; duplicate registration
+	~ throws (translated to FST_ERR_DUPLICATED_ROUTE)
+
+class RouteContext
+	~ the frozen per-route bag every request carries (request[kRouteContext]):
+	~ bound handler, config {url, method, +user config}, bodyLimit,
+	~ handlerTimeout, logLevel/logSerializers, attachValidation,
+	~ schemaErrorFormatter, replySerializer, compiled validation/serialization
+	~ fns, the owning server instance, the 404 context for callNotFound, and
+	~ ONE MERGED, PRE-BOUND handler array per lifecycle hook (instance hooks
+	~ first, route-option hooks after; null when empty — the hot path tests
+	~ null, not length)
+	uses: none
+
+	invariants:
+		#FrozenAtPreReady the hook chains, the effective error handler and the
+			~ compiled schemas are materialized at boot's preReady moment — a
+			~ hook or schema added to the instance AFTER boot never affects an
+			~ existing route
+		~ Request/Reply constructor references are un-nested to the closest
+		~ DECORATED ancestor — pure optimization, observable object identity
+		~ only; IMPL
+
+utility Routing
+	~ wraps FindMyWay; built once per fastify() call and shared by the whole
+	~ instance tree (encapsulation contexts share ONE router — isolation
+	~ lives in each route's RouteContext, not in the tree)
+	uses: RouteContext
+	uses: HookRunners
+
+	op route(instance ParsedValue, options ParsedValue) -> ParsedValue
+		~ returns the instance (chainable)
+		requires: ~ instance not started (throw 'Cannot add route!')
+		steps:
+			~ validate: handler present and a function; method(s) in the
+			~ supported set after uppercasing; bodyless methods reject a
+			~ schema.body (FST_ERR_ROUTE_BODY_VALIDATION_SCHEMA_NOT_SUPPORTED);
+			~ bodyLimit/handlerTimeout positive integers; logLevel known to
+			~ the logger
+			~ url := instance prefix + route path; a '/' path under a prefix
+			~ registers per prefixTrailingSlash option: 'slash', 'no-slash',
+			~ or default 'both' (two registrations)
+			iterate over ~ instance's onRoute hooks as hook
+				~ hook(opts) — may mutate the options (the plugin ecosystem's
+				~ main route-interception point); runs BEFORE validation of
+				~ per-route hook options
+			~ per-route lifecycle hook options are validated: an async fn
+			~ that ALSO declares the done parameter (arity tells) is rejected
+			~ with FST_ERR_HOOK_INVALID_ASYNC_HANDLER — the dual convention
+			~ must be one or the other
+			~ context := new RouteContext(...); register (method, url,
+			~ constraints) -> routeHandler + context in FindMyWay
+			~ defer (avvio after + preReady): merge hook chains, resolve
+			~ error handler, normalize schema, compile validation and
+			~ serialization fns (SEE.SchemaCompilation) — REF.FrozenAtPreReady
+			if ~ method GET and exposeHeadRoutes (global or per-route) and no
+				~ explicit HEAD route exists
+				~ auto-register a HEAD twin flagged fastify-made; its onSend
+				~ strips the body; a later EXPLICIT HEAD route for the same url
+				~ silently replaces the twin rather than erroring #HeadTwin
+
+	fn routeHandler(req ParsedValue, res ParsedValue, params ParsedValue, context RouteContext, query ParsedValue) -> void
+		~ the entry point FindMyWay dispatches into; one per request
+		steps:
+			~ id := genReqId(req); childLogger := childLoggerFactory(...)
+			~ (skipped entirely when logging is off and factory is default)
+			if ~ server is closing
+				~ respond 503 immediately (Connection: close on http1) unless
+				~ option return503OnClosing false #LoadShedding
+			if ~ connection: keep-alive and forceCloseConnections
+				~ track the socket for reaping at close()
+			~ request := new context.Request(id, params, req, query,
+			~ childLogger, context); reply := new context.Reply(res, request,
+			~ childLogger)
+			if ~ route handlerTimeout configured
+				~ arm a timer: on expiry an FST_ERR_HANDLER_TIMEOUT is sent
+				~ (unless already sent) and request.signal aborts; disarmed on
+				~ response end or hijack
+			if ~ onRequest chain present -> ~ run it, then body phase
+				~ (SEE.RequestFlow in request-lifecycle.hhhop)
+			else -> ~ straight to body phase
+			~ onRequestAbort chain arms on the raw socket close-when-aborted
+			~ event; its errors are only logged
+
+utility FourOhFour
+	~ the second, prefix-keyed FindMyWay instance handling everything the
+	~ main router does not match — plus bad URLs and over-long params
+	uses: RouteContext
+
+	~ every encapsulation context with a prefix gets its own 404 context
+	~ (arrange404); setNotFoundHandler registers prefix + prefix/'*' in this
+	~ router; the effective 404 context inherits the setting instance's
+	~ hooks and error handler, frozen at preReady like a route. A request
+	~ dispatched here gets a Request with null params/query and is404 true.
+	~ callNotFound inside a 404 handler degrades to a hardcoded basic 404
+	~ (warn + 'Route not found' body) instead of recursing #NoRecursive404

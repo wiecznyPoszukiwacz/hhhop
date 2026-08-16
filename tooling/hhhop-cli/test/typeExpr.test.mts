@@ -61,6 +61,18 @@ describe('TypeExpressionParser', () => {
 		assert.deepEqual(withParams.args.map(arg => arg.name), ['Item', 'integer']);
 	});
 
+	it('parses postfix ? interleaved with [] (§5.8)', () => {
+		const { parser, sink } = make();
+		const optionalArray = parser.parse('Item[]?', span);
+		assert.equal(optionalArray.kind, 'optional');
+		assert.equal(optionalArray.element?.kind, 'array');
+		const arrayOfOptional = parser.parse('Item?[]', span);
+		assert.equal(arrayOfOptional.kind, 'array');
+		assert.equal(arrayOfOptional.element?.kind, 'optional');
+		assert.equal(parser.parse('string?', span).kind, 'optional');
+		assert.deepEqual(sink.drain(), []);
+	});
+
 	it('reports malformedTypeExpression and still returns a node', () => {
 		const { parser, sink } = make();
 		const node = parser.parse('Map<string', span);

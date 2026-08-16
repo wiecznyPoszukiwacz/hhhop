@@ -1,0 +1,34 @@
+// ============================================================
+// commander.js — public surface and environment assumptions
+// Source of truth: lab/commander-src/index.js (+ useColor in command.js)
+// ============================================================
+// commander is a library, so this corpus has no `app`. This file records
+// what the package exports and what it assumes about the environment.
+
+// Public exports: Command (and a ready root instance `program`), Option,
+// Argument, Help, CommanderError, InvalidArgumentError, and the factory
+// helpers createCommand / createOption / createArgument. Surface details
+// of the module layout: IDC.
+
+utility ColorConventions
+	~ environment-driven color decision shared by the output configuration
+	~ defaults (getOutHasColors / getErrHasColors)
+
+	hlpr useColor() -> bool?
+		guarantees semi-purity: ~ reads process.env only
+		steps:
+			if ~ NO_COLOR set, or FORCE_COLOR is '0' or 'false' -> return false
+			if ~ FORCE_COLOR set, or CLICOLOR_FORCE defined -> return true
+			return ~ no value: fall back to TTY detection
+		~ conventions follow no-color.org and bixense.com/clicolors; deliberately
+		~ not identical to chalk or node's own checks (documented divergence)
+
+// Environment assumptions (stdlib usage collected per §8):
+//   process: argv, env, exit, exitCode, stdout/stderr (isTTY, columns,
+//     hasColors, write), execArgv, versions.electron, defaultApp,
+//     platform, signal handlers (forwarded to executable subcommands)
+//   fs: existsSync, realpathSync (executable subcommand resolution)
+//   path: resolve, dirname, basename, extname
+//   child_process: spawn (executable subcommands, stdio inherit)
+//   util: stripVTControlCharacters (ANSI-aware widths and stripColor)
+//   events: EventEmitter (Command's base; the SelfEmitter bus)

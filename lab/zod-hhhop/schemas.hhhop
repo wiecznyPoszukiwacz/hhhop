@@ -1,0 +1,221 @@
+// ============================================================
+// zod v4 core — representative schema types
+// Source of truth: lab/zod-src/packages/zod/src/v4/core/schemas.ts
+// ============================================================
+// Per the scope contract this is a REPRESENTATIVE set, not the full catalog:
+// every structural pattern of the source appears at least once (primitive,
+// container, combinator, wrapper, transformer, dual schema+check); the
+// remaining kinds (bigint, symbol, date, tuple, record, map, set, enum,
+// literal, file, lazy, promise, function, templateLiteral, intersection,
+// discriminated union, readonly, preprocess, prefault, nonoptional, success,
+// nan) follow these patterns and are deferred.
+//
+// Common conventions, stated once:
+// - every parse() below is the BARE type check of §base — attached checks
+//   are run by ZodSchema.run, not here;
+// - "async escalation" (a child returning a Promise chains the remainder)
+//   follows the MaybeAsync gray-area entry and is not repeated per steps;
+// - derived metadata (values, pattern, optin/optout, propValues) is computed
+//   lazily on first read — an implementation detail (IMPL) with one
+//   observable consequence: cycles via Lazy must not be forced at
+//   construction time.
+
+// ---- primitives --------------------------------------------
+
+class ZodString extends ZodSchema
+	~ def.type 'string'; def.coerce: when set, parse first coerces the input
+	~ with String(...) (failures ignored — the type check then reports).
+	~ Non-string after coercion -> IssueInvalidType expected 'string'.
+	~ pattern: the last attached format pattern, else a catch-all derived
+	~ from bag (minimum/maximum/format).
+	uses: none
+
+class ZodStringFormat extends ZodString
+	~ the dual-trait pattern: a format schema IS both a ZodString and a
+	~ ZodCheck (SEE.Traits) — check-init runs first, then string-init, so the
+	~ instance validates its own format as an attached check of itself.
+	~ Concrete formats specialize def.format + pattern/predicate: GUID, UUID,
+	~ Email, URL, Emoji, NanoID, CUID/CUID2, ULID, XID, KSUID, ISODateTime,
+	~ ISODate, ISOTime, ISODuration, IPv4/IPv6, MAC, CIDRv4/v6, Base64,
+	~ Base64URL, E164, CreditCard (Luhn), JWT, CustomStringFormat (user
+	~ predicate). Their per-format regexes are normative — REF.format-regexes
+	uses: none
+
+ref format-regexes
+	~ the exact patterns live in core/regexes.ts and are part of zod's
+	~ compatibility surface (test snapshots depend on them); an implementation
+	~ recreating this spec must copy them verbatim rather than invent
+	~ equivalents. Attached here by reference instead of transcription.
+
+class ZodNumber extends ZodSchema
+	~ def.type 'number'; optional coercion via Number(...); rejects NaN and
+	~ non-numbers with IssueInvalidType expected 'number' (bag.format decides
+	~ 'int' vs 'number' in the expected field); infinite values additionally
+	~ produce a range issue. pattern reflects integer-ness from the bag.
+	uses: none
+
+class ZodBoolean extends ZodSchema
+	~ def.type 'boolean'; optional coercion via Boolean(...);
+	~ values = {true, false}; pattern /^(true|false)$/
+	uses: none
+
+// ---- containers --------------------------------------------
+
+class ZodArray extends ZodSchema
+	~ def.type 'array'; def.element ZodSchema
+	uses: ZodSchema
+
+	fn parse(&payload ParsePayload, ctx ParseContextInternal) -> MaybeAsyncPayload
+		steps:
+			if ~ input is not an Array -> ~ IssueInvalidType expected 'array'; return
+			~ result := fresh array of input length
+			iterate over ~ input as item
+				call ~ element.run({value: item, issues: []}, ctx)
+				~ merge child issues into payload with the index PREPENDED to
+				~ each issue's path; store child value at the index
+			~ async escalation: all child Promises settle before returning
+
+class ZodObject extends ZodSchema
+	~ def.type 'object'; def.shape Record<string, ZodSchema>;
+	~ def.catchall ZodSchema? — schema for undeclared keys; catchall of kind
+	~ 'never' switches the object to strict mode
+	uses: ZodSchema
+
+	invariants:
+		~ propValues aggregates every shape field's literal values — the data
+		~ discriminated unions dispatch on
+		#ProtoSafety '__proto__' is never copied into the parsed output: a
+			~ declared '__proto__' field is skipped, an undeclared one is not fed
+			~ to catchall (though strict mode still reports it as unknown)
+
+	fn parse(&payload ParsePayload, ctx ParseContextInternal) -> MaybeAsyncPayload
+		steps:
+			if ~ input is not a plain object -> ~ IssueInvalidType expected 'object'; return
+			~ result := {}
+			iterate over ~ shape entries as field
+				call ~ field schema.run({value: input[key], issues: []}, ctx)
+				~ child issues merge with key prepended to paths; a key absent
+				~ from the input whose schema is input-optional produces no
+				~ entry (and no issue); output-optional fields that resolved to
+				~ undefined are omitted from the result
+			if ~ catchall present
+				iterate over ~ input keys not in the shape as key
+					if ~ strict (catchall 'never') -> ~ collect key as unrecognized
+					else
+						~ run catchall on the value, merge as above
+				if ~ any unrecognized keys
+					~ push IssueUnrecognizedKeys with continue: true — it
+					~ describes the input's extras, not the parsed value, so own
+					~ checks still run and an enclosing intersection may
+					~ reconcile the key #UnrecognizedNeverAborts
+	~ a JIT variant compiles the shape loop to generated code when allowed
+	~ (config().jitless / ctx.jitless off); behavior must be identical — IMPL
+
+// ---- combinators -------------------------------------------
+
+class ZodUnion extends ZodSchema
+	~ def.type 'union'; def.options ZodSchema[]; inclusive by default.
+	~ Metadata unions its options': optin/optout optional when ANY option is;
+	~ values only when ALL options expose values (their union); pattern only
+	~ when ALL have patterns (alternation).
+	uses: ZodSchema
+
+	fn parse(&payload ParsePayload, ctx ParseContextInternal) -> MaybeAsyncPayload
+		steps:
+			if ~ exactly one option -> return ~ that option's run directly
+			iterate over ~ options as option
+				call ~ option.run({value: input, issues: []}, ctx)
+				if ~ sync result with no issues -> return ~ it (FIRST match wins,
+					~ remaining options are not consulted)
+			~ when any option went async, all results are awaited and the first
+			~ clean one (in option order) wins
+			if ~ no option matched
+				~ push IssueInvalidUnion carrying every option's finalized
+				~ issue list (errors[][])
+
+class ZodXor extends ZodSchema
+	~ exclusive union: same dispatch, but ALL options are always evaluated;
+	~ exactly one match -> its value; several -> IssueInvalidUnion with
+	~ inclusive false and matches = indices; none -> as ZodUnion
+	uses: ZodSchema
+
+// ---- wrappers ----------------------------------------------
+
+class ZodOptional extends ZodSchema
+	~ def.type 'optional'; def.innerType. optin = optout = 'optional' (the
+	~ flags object parsing reads); values = inner values + undefined;
+	~ pattern = inner pattern made optional
+	uses: ZodSchema
+
+	fn parse(&payload ParsePayload, ctx ParseContextInternal) -> MaybeAsyncPayload
+		steps:
+			if ~ inner type is itself input-optional (Default, Catch, …)
+				call ~ inner.run(payload, ctx)
+				if ~ original input was undefined and the result has issues or is
+					~ a fallback -> return ~ clean payload with value undefined
+					~ (the wrapper's interpretation of "absent" wins) #FallbackOverride
+			else
+				if ~ input is undefined -> return ~ payload untouched
+				return ~ inner.run(payload, ctx)
+
+class ZodExactOptional extends ZodOptional
+	~ optionality flags without undefined in the domain: pure delegation to
+	~ the inner type (a key may be ABSENT, but a present undefined must
+	~ satisfy the inner schema); values/pattern NOT widened by undefined
+	uses: ZodSchema
+
+class ZodNullable extends ZodSchema
+	~ def.type 'nullable'; null passes through, anything else delegates;
+	~ optin/optout inherited from inner; values += null; pattern |= 'null'
+	uses: ZodSchema
+
+class ZodDefault extends ZodSchema
+	~ def.type 'default'; def.defaultValue. Forward: undefined input becomes
+	~ the default IMMEDIATELY — the default does NOT pass through the inner
+	~ schema (its validity is the author's responsibility; a validated
+	~ default is Prefault's job); a run that RESOLVES to undefined is also
+	~ replaced. Backward (encode): pure delegation. optin 'optional'.
+	uses: ZodSchema
+
+class ZodCatch extends ZodSchema
+	~ def.type 'catch'; def.catchValue fn(ctx) — receives the failed payload
+	~ plus the finalized error and original input. Forward: run inner; on any
+	~ issues, value := catchValue(...), issues cleared, fallback := true
+	~ (SEE.FallbackOverride — an outer Optional may override). Backward: pure
+	~ delegation.
+	uses: ZodSchema
+
+// ---- transformers ------------------------------------------
+
+class ZodTransform extends ZodSchema
+	~ def.type 'transform'; def.transform fn(value, payload) — may push
+	~ issues via the payload, may be async. Forward: value := transform(...),
+	~ fallback := true. Backward: throws ZodEncodeError (unidirectional).
+	~ optin 'optional'.
+	uses: ZodSchema
+
+class ZodPipe extends ZodSchema
+	~ def.type 'pipe'; def.in, def.out. Forward: run in, then out; backward:
+	~ run out, then in. Between stages: any issue other than
+	~ unrecognized_keys marks the payload aborted and stops the pipe — a
+	~ failing refinement never feeds its transform
+	~ (SEE.UnrecognizedNeverAborts for the exception's rationale).
+	~ Metadata: optin/values/propValues from in, optout from out.
+	uses: ZodSchema
+
+class ZodCodec extends ZodPipe
+	~ bidirectional pipe: def.transform (forward, out-typed) and
+	~ def.reverseTransform (backward); each direction runs
+	~ side schema -> transform -> other schema, aborting on issues between
+	~ stages; this is what encode/decode exercise
+	uses: ZodSchema
+
+// ---- refinement --------------------------------------------
+
+class ZodCustom extends ZodSchema
+	~ def.type 'custom'; the refinement vehicle (z.custom, .refine): another
+	~ dual schema+check (SEE.Traits) — parse() is identity, and check() runs
+	~ def.fn(value); a falsy result pushes IssueCustom with def.params,
+	~ def.path prefix and continue := not def.abort; an async predicate
+	~ escalates per MaybeAsync
+	uses: ZodSchema

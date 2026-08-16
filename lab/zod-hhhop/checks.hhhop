@@ -1,0 +1,99 @@
+// ============================================================
+// zod v4 core — the check catalog
+// Source of truth: lab/zod-src/packages/zod/src/v4/core/checks.ts
+// ============================================================
+// Every check extends ZodCheck (base.hhhop): its def carries the parameters,
+// check() pushes RawIssues (continue := not def.abort), and onattach folds
+// the constraint into the host schema's bag so tooling (help, JSON Schema)
+// can read the effective bounds without running anything. A bag fold always
+// keeps the TIGHTEST bound when several checks of one kind are attached.
+
+// ---- numeric bounds ----------------------------------------
+
+class CheckLessThan extends ZodCheck
+	~ def.check 'less_than'; value + inclusive flag; numbers, bigints, dates
+	~ (dates compare by epoch millis). Violation -> IssueTooBig with origin
+	~ derived from the runtime value kind.
+	~ onattach: tightens bag.maximum (inclusive) or bag.exclusiveMaximum.
+	uses: none
+
+class CheckGreaterThan extends ZodCheck
+	~ mirror of CheckLessThan: 'greater_than', IssueTooSmall,
+	~ bag.minimum / bag.exclusiveMinimum
+	uses: none
+
+class CheckMultipleOf extends ZodCheck
+	~ 'multiple_of'; violation -> IssueNotMultipleOf. For floats the test
+	~ must be epsilon-safe (naive % fails on 0.1); bag.multipleOf
+	uses: none
+
+class CheckNumberFormat extends ZodCheck
+	~ 'number_format': int32/uint32/float32/float64/safeint; folds the
+	~ format's numeric range into the bag; integer formats reject
+	~ non-integers with IssueInvalidType (expected 'int'), range violations
+	~ -> IssueTooBig/TooSmall. CheckBigIntFormat is the bigint twin
+	~ (int64/uint64).
+	uses: none
+
+// ---- size and length ---------------------------------------
+
+class CheckMaxSize extends ZodCheck
+	~ 'max_size' — collections with a size (Set, Map, File): size > maximum
+	~ -> IssueTooBig (inclusive); bag.maximum. CheckMinSize and
+	~ CheckSizeEquals mirror it (SizeEquals folds both bounds and sets
+	~ exact on its issues).
+	uses: none
+
+class CheckMaxLength extends ZodCheck
+	~ 'max_length' — values with a length (string, array): length > maximum
+	~ -> IssueTooBig (inclusive, origin 'string'/'array'); bag.maximum.
+	~ CheckMinLength and CheckLengthEquals mirror it (LengthEquals sets
+	~ exact). The when-gate of length/size checks skips them once the payload
+	~ value is not even of the host type — the type issue already tells more.
+	uses: none
+
+// ---- string content ----------------------------------------
+
+class CheckStringFormat extends ZodCheck
+	~ 'string_format': the shared engine for named formats — def carries the
+	~ format name and a pattern (RegExp) or a predicate fn; violation ->
+	~ IssueInvalidFormat with the format name and pattern source;
+	~ onattach: bag.format, bag.patterns (a set — several may accumulate).
+	~ Concrete formats live in schemas.hhhop as dual schema+check types
+	~ (Email, UUID, URL, ISODateTime, …) SEE.Traits
+	uses: none
+
+class CheckRegex extends ZodCheck
+	~ format 'regex' with a user pattern; lastIndex is reset before each test
+	~ so global/sticky flags cannot leak state between parses
+	uses: none
+
+class CheckLowerCase extends ZodCheck
+	~ format 'lowercase' (value === value.toLowerCase()); CheckUpperCase mirrors
+	uses: none
+
+class CheckIncludes extends ZodCheck
+	~ format 'includes'; def.includes substring (+ optional position);
+	~ IssueInvalidFormat carries the substring. CheckStartsWith (prefix) and
+	~ CheckEndsWith (suffix) are the anchored variants; each also folds an
+	~ equivalent RegExp into bag.patterns
+	uses: none
+
+// ---- structural and special --------------------------------
+
+class CheckProperty extends ZodCheck
+	~ 'property': runs a full schema against one property of the parsed
+	~ value; the sub-schema's issues are re-pathed under the property key
+	uses: ZodSchema
+
+class CheckMimeType extends ZodCheck
+	~ 'mime_type' for File values; def.mime string[]; violation ->
+	~ IssueInvalidValue with the allowed list; bag.mime
+	uses: none
+
+class CheckOverwrite extends ZodCheck
+	~ 'overwrite': not a validation — replaces payload.value with
+	~ def.tx(value). Never pushes issues; the vehicle for .trim(),
+	~ .toLowerCase(), .normalize() and friends. The one check kind whose
+	~ effects clause touches payload.value.
+	uses: none

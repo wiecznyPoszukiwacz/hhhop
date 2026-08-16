@@ -1,0 +1,252 @@
+reference lang TypeScript
+
+// ============================================================
+// commander.js — Option model
+// Source of truth: lab/commander-src/lib/option.js
+// ============================================================
+
+// ---- types -------------------------------------------------
+
+type Flags string
+	~ the flags definition string passed by the user, e.g. '-m, --mixed <value>',
+	~ '--no-color', '--donate [amount]', '--ws, --workspace'
+	nonEmpty
+
+type ShortFlag string
+	~ single dash and a single character
+	regexp /^-[^-]$/
+
+type LongFlag string
+	~ double dash and at least one character
+	regexp /^--[^-]/
+
+type OptionName string
+	~ flag name with the leading dashes stripped, e.g. 'mixed', 'no-color'
+	nonEmpty
+
+type AttributeName string
+	~ camelCase key usable as an object attribute, derived from OptionName;
+	~ for a negated option the 'no-' prefix is stripped before camelcasing
+	nonEmpty
+
+struct SplitFlags
+	shortFlag ShortFlag?
+	longFlag LongFlag?
+
+type OptionValue IMPL
+	~ a parsed option value; shape depends on the option (boolean, string,
+	~ array for variadic, result of a custom parseArg)
+
+type ParseArgFn fn(string, OptionValue) -> OptionValue
+	~ custom processing of a CLI option-argument into an option value;
+	~ second parameter is the previous value (for variadic accumulation)
+
+type ImpliedValues Record<string, OptionValue>
+	~ map of attribute-name -> value to imply when this option is set
+
+param flags Flags
+param value OptionValue
+
+// errors: see errors.hhhop (shared catalog, §6.1)
+
+// ---- flag-string parsing (module-local helpers) -------------
+
+utility OptionFlagsParsing
+	~ pure helpers for dissecting the user's flags string;
+	~ in the source these are module-local free functions in option.js
+
+	hlpr splitOptionFlags(flags) -> SplitFlags
+		guarantees purity
+		throws: SetupError
+		steps:
+			~ split flags on spaces, commas and pipes into parts
+			~ take a leading ShortFlag if present, then a leading LongFlag
+			if ~ no short flag yet and next part is a short flag -> ~ take it (long-then-short order)
+			if ~ no short flag yet and next part is a second long flag
+				~ the first long flag becomes the "short" slot, the second the long one
+				~ (supported way to have a shortish flag, like '--ws, --workspace')
+			if ~ any dash-prefixed part remains unconsumed -> throw SetupError
+			if ~ neither short nor long flag found -> throw SetupError
+		example:
+			~ splitOptionFlags('-m, --mixed <value>') -> { shortFlag: '-m', longFlag: '--mixed' }
+			~ splitOptionFlags('--ws, --workspace') -> { shortFlag: '--ws', longFlag: '--workspace' }
+			~ splitOptionFlags('-abc') -> throws SetupError
+
+	hlpr camelcase(str string) -> string
+		guarantees purity
+		~ kebab-case to camelCase: 'no-color' -> 'noColor'
+
+// ---- Option ------------------------------------------------
+
+class Option
+	~ Describes a single CLI option: its flags, argument arity, default,
+	~ environment binding, custom parsing and help presentation.
+	~ Configured fluently; consumed by Command during parsing and help rendering.
+	uses: OptionFlagsParsing
+
+	// derived from the flags string at init, then read by Command
+	readonly flags Flags
+	readonly description string
+	readonly required bool
+		~ true when flags contain '<' — a value must be supplied when the option is used
+	readonly optional bool
+		~ true when flags contain '[' — a value is optional when the option is used
+	readonly variadic bool
+		~ true when the option-argument placeholder ends with '...' — repeatable, collects into an array
+	readonly short ShortFlag?
+		~ may also hold a LongFlag when the option declares two long flags
+	readonly long LongFlag?
+	readonly negate bool
+		~ true when the long flag starts with '--no-'
+	readonly mandatory bool
+		~ the option must have a value after parsing (usually: must appear on the command line)
+	readonly defaultValue OptionValue?
+	readonly defaultValueDescription string?
+	readonly presetArg OptionValue?
+	readonly envVar string?
+	readonly parseArg ParseArgFn?
+	readonly hidden bool
+	readonly argChoices string[]?
+	readonly conflictsWith string[]
+	readonly implied ImpliedValues?
+	readonly helpGroupHeading string?
+		~ soft-initialised when the option is added to a command
+
+	invariants:
+		#ArityFromFlags required, optional, variadic, short, long and negate are derived
+			~ solely from the flags string at construction and never change afterwards
+		~ at least one of short, long is present
+
+	init(flags, description string = '')
+		throws: SetupError
+		steps:
+			~ required := flags contains '<'; optional := flags contains '['
+			~ variadic := flags match /\w\.\.\.[>\]]$/
+			~ (the variadic test deliberately ignores forms like <value,...> used to
+			~  describe custom splitting of a single argument)
+			call OptionFlagsParsing.splitOptionFlags(flags)
+			~ short := shortFlag, long := longFlag
+			~ negate := long is present and starts with '--no-'
+			~ everything else starts empty: no default, no preset, no env var,
+			~ no custom parser, not hidden, not mandatory, no choices,
+			~ conflictsWith empty, no implied values, no help group
+
+	// ---- fluent configuration; every setter mutates self and returns it for chaining
+
+	op default(value, description string?) -> self
+		effects: ~ sets defaultValue and defaultValueDescription
+
+	op preset(arg OptionValue) -> self
+		effects: ~ sets presetArg
+		~ the preset is used when the option appears without an option-argument
+		~ (optional-argument, boolean and negated options); custom parseArg IS called on it
+
+	op conflicts(names string | string[]) -> self
+		effects: ~ appends names to conflictsWith
+		~ conflict detection itself happens in Command during parsing
+
+	op implies(impliedOptionValues ImpliedValues | string) -> self
+		effects: ~ merges into implied (later calls win per key)
+		steps:
+			if ~ argument is a string -> ~ treat as { [name]: true } (undocumented convenience)
+		~ custom parseArg is NOT called on implied values
+
+	op env(name string) -> self
+		effects: ~ sets envVar
+		~ the env variable is consulted only when the current value is undefined
+		~ or its source is 'default', 'config' or 'env'
+
+	op argParser(fn ParseArgFn?) -> self
+		effects: ~ sets parseArg
+
+	op makeOptionMandatory(mandatory bool = true) -> self
+		effects: ~ sets mandatory (coerced to boolean)
+
+	op hideHelp(hide bool = true) -> self
+		effects: ~ sets hidden (coerced to boolean)
+
+	op choices(values string[]) -> self
+		effects:
+			~ stores a copy of values in argChoices and installs a parseArg that
+			~ rejects anything outside the choices
+		steps:
+			~ argChoices := copy of values
+			~ parseArg := fn that:
+			~   throws InvalidArgumentError('Allowed choices are <list>.') when arg not in argChoices
+			if variadic -> call .collectValue(~ arg and previous)
+			~   otherwise returns arg unchanged
+
+	op helpGroup(heading string) -> self
+		effects: ~ sets helpGroupHeading
+
+	// ---- queries
+
+	op name() -> OptionName
+		guarantees purity
+		~ long flag without leading '--' when present, else short flag without leading '-'
+		example:
+			~ new Option('-p, --pepper').name() -> 'pepper'
+			~ new Option('--no-color').name() -> 'no-color'
+
+	op attributeName() -> AttributeName
+		guarantees purity
+		steps:
+			if negate -> return ~ camelcase of name() with the leading 'no-' stripped
+			return ~ camelcase of name()
+		example:
+			~ new Option('--no-color').attributeName() -> 'color'
+			~ new Option('--dry-run').attributeName() -> 'dryRun'
+
+	op is(arg string) -> bool
+		guarantees purity
+		~ true when arg equals the short or the long flag exactly
+
+	op isBoolean() -> bool
+		guarantees purity
+		~ options are one of: boolean, negated, required-argument, optional-argument;
+		~ boolean means: not required, not optional, not negate
+
+	fn collectValue(value, previous OptionValue?) -> OptionValue
+		guarantees purity
+		~ variadic accumulation step
+		steps:
+			if ~ previous equals defaultValue or is not an array -> return ~ fresh array [value]
+			return ~ previous with value appended (mutated in place in the source) NT.collect-mutation
+
+ref collect-mutation
+	~ the source mutates `previous` (push) and returns it; for the spec the
+	~ observable contract is only "the accumulated array now ends with value" —
+	~ whether accumulation reuses or copies the array is IDC
+
+// ---- DualOptions -------------------------------------------
+
+class DualOptions
+	~ Helper for dual option pairs — a positive and a negated option sharing one
+	~ value, like '--build' / '--no-build'. Answers whether a given value could
+	~ have come from a given option of the pair.
+	uses: Option
+
+	state positiveOptions Map<AttributeName, Option>
+	state negativeOptions Map<AttributeName, Option>
+	state dualOptions Set<AttributeName>
+		~ attribute names present in both maps
+
+	init(options Option[])
+		steps:
+			iterate over options as option
+				if ~ option.negate -> ~ file under negativeOptions by attributeName
+				else
+					~ file under positiveOptions by attributeName
+			~ dualOptions := keys present in both maps
+
+	op valueFromOption(value, option Option) -> bool
+		guarantees purity
+		~ did the value come from this option, rather than from its dual twin?
+		steps:
+			if ~ option's attributeName is not a dual pair -> return true
+			~ negativeValue := preset of the negative twin when defined, else false
+			return ```option.negate === (negativeValue === value)```
+		example:
+			~ for the pair --build / --no-build (no presets):
+			~ valueFromOption(false, buildOption) -> false (false is the negated value)
+			~ valueFromOption(true, buildOption) -> true

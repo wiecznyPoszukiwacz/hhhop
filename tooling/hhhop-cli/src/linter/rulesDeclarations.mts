@@ -123,6 +123,12 @@ function checkComponentReferences(
 		const where = `${label}.${memberLabel}`;
 		checkTypeNode(context, member.header.propertyType, member.header.span, where);
 		checkTypeNode(context, member.header.returnType, member.header.span, `the return type of ${where}`);
+		if (member.header.onFail !== undefined) {
+			for (const name of collectTypeNames(member.header.onFail).types) {
+				if (index.errors.has(name)) continue;
+				context.report({ severity: 'error', code: 'undeclaredError', message: `\`${name}\` in \`on fail\` of ${where} is not a declared error.`, span: member.header.span });
+			}
+		}
 		for (const parameter of member.header.params) {
 			if (parameter.type !== undefined) checkTypeNode(context, parameter.type, parameter.span, `parameter ${parameter.name ?? parameter.type.text} of ${where}`);
 			else if (parameter.name !== undefined && parameter.form === 'nameOnly' && member.header.kind !== 'when' && member.header.kind !== 'set' && !index.params.has(parameter.name)) {
@@ -162,9 +168,9 @@ export const duplicateDeclarations: LintRule = {
 	section: '§2, §5.6',
 	run(context: LintContext): void {
 		for (const [name, declarations] of context.index.byName) {
-			const groups = new Map<'param' | 'other', Declaration[]>();
+			const groups = new Map<'param' | 'ref' | 'other', Declaration[]>();
 			for (const declaration of declarations) {
-				const key = declaration.kind === 'param' ? 'param' : 'other';
+				const key = declaration.kind === 'param' ? 'param' : declaration.kind === 'ref' ? 'ref' : 'other';
 				const list = groups.get(key) ?? [];
 				list.push(declaration);
 				groups.set(key, list);

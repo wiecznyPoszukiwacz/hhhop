@@ -1,0 +1,137 @@
+// ============================================================
+// commander.js — Help: built-in help rendering
+// Source of truth: lab/commander-src/lib/help.js
+// ============================================================
+
+struct HelpContext
+	error bool?
+	helpWidth integer?
+	outputHasColors bool?
+
+param cmd Command
+param helper Help
+
+class Help
+	~ Renders the built-in help for a Command. Methods are static in style —
+	~ they take the command (and often the helper) as parameters — so users can
+	~ override behaviour with a subclass or by patching single functions via
+	~ configureHelp(). Command drives it: createHelp() -> prepareContext() ->
+	~ formatHelp().
+	uses: none
+
+	prop helpWidth integer?
+		~ target width; resolved in prepareContext (default 80)
+	prop minWidthToWrap integer
+		~ default 40: below this, wrapping is skipped
+	prop sortSubcommands bool
+	prop sortOptions bool
+	prop showGlobalOptions bool
+
+	init()
+
+	op prepareContext(contextOptions HelpContext)
+		effects: ~ helpWidth := own value ?? context value ?? 80
+
+	// -- visibility
+
+	op visibleCommands(cmd) -> Command[]
+		~ non-hidden subcommands, plus the implicit help command when present
+		~ and not hidden; sorted by name when sortSubcommands
+	op visibleOptions(cmd) -> Option[]
+		~ non-hidden options, plus the built-in help option — with a twist: a
+		~ user option already occupying the help short or long flag hides that
+		~ flag from the shown help option (both taken -> help option dropped);
+		~ sorted when sortOptions
+	op visibleGlobalOptions(cmd) -> Option[]
+		~ [] unless showGlobalOptions; else non-hidden options of all ancestors
+	op visibleArguments(cmd) -> Argument[]
+		~ all registered arguments if at least one has a description, else [];
+		~ first applies legacy per-name descriptions from
+		~ Command.description(str, argsDescription) onto the arguments
+	fn compareOptions(a Option, b Option) -> integer
+		guarantees purity
+		~ sort key: short flag without '-' when present, else long without '--'
+
+	// -- one-line terms and descriptions
+
+	op subcommandTerm(cmd) -> string
+		guarantees purity
+		~ 'name|firstAlias [options] <args>' — legacy shape, ignores custom usage
+	op optionTerm(option Option) -> string
+		guarantees purity
+		~ the flags string verbatim
+	op argumentTerm(argument Argument) -> string
+		guarantees purity
+	op commandUsage(cmd) -> string
+		guarantees purity
+		~ ancestor names, then 'name|firstAlias', then cmd.usage()
+	op commandDescription(cmd) -> string
+		guarantees purity
+	op subcommandDescription(cmd) -> string
+		guarantees purity
+		~ summary, falling back to description
+	op optionDescription(option Option) -> string
+		guarantees purity
+		~ description plus '(choices: …, default: …, preset: …, env: …)' —
+		~ each shown only when meaningful: default hidden for value-less
+		~ non-boolean defaults, preset only for optional-argument options;
+		~ values JSON-stringified, defaultValueDescription wins over the value
+	op argumentDescription(argument Argument) -> string
+		guarantees purity
+		~ description plus '(choices: …, default: …)' on the same rules
+
+	// -- layout
+
+	op formatHelp(cmd, helper) -> string
+		guarantees purity
+		steps:
+			~ 'Usage:' line from commandUsage
+			~ wrapped command description when non-empty
+			~ 'Arguments:' item list
+			~ options grouped by helpGroupHeading (default group 'Options:'),
+			~   one item list per group, groups in registration order
+			~ 'Global Options:' when showGlobalOptions
+			~ subcommands grouped by helpGroup (default 'Commands:')
+			~ every item: term padded to the longest term across all lists,
+			~   description wrapped and indented to align (see formatItem)
+
+	op padWidth(cmd, helper) -> integer
+		guarantees purity
+		~ max display width over visible option, global option, subcommand and
+		~ argument terms
+	op displayWidth(str string) -> integer
+		guarantees purity
+		~ length ignoring ANSI escape sequences
+	fn formatItem(term string, termWidth integer, description string, helper) -> string
+		guarantees purity
+		~ two-space indent, term padded to termWidth, two-space spacer, then the
+		~ description wrapped to the remaining width with continuation lines
+		~ aligned under the description column; wrapping skipped when the
+		~ remaining width is below minWidthToWrap or the description is already
+		~ manually formatted (newline followed by whitespace)
+	op boxWrap(str string, width integer) -> string
+		guarantees purity
+		~ wrap at whitespace preserving existing line breaks; no-op below
+		~ minWidthToWrap; ANSI-aware via displayWidth
+	fn preformatted(str string) -> bool
+		guarantees purity
+		~ true when the string contains a line break followed by whitespace
+
+	// -- style hooks: identity by default, override points for coloring;
+	// styleUsage / styleSubcommandTerm re-split their input and route each
+	// word to the matching text style ([options] -> option style, <x>/[x] ->
+	// argument style, …)
+	op styleTitle(str string) -> string
+	op styleUsage(str string) -> string
+	op styleCommandDescription(str string) -> string
+	op styleOptionDescription(str string) -> string
+	op styleSubcommandDescription(str string) -> string
+	op styleArgumentDescription(str string) -> string
+	op styleDescriptionText(str string) -> string
+	op styleOptionTerm(str string) -> string
+	op styleSubcommandTerm(str string) -> string
+	op styleArgumentTerm(str string) -> string
+	op styleOptionText(str string) -> string
+	op styleArgumentText(str string) -> string
+	op styleSubcommandText(str string) -> string
+	op styleCommandText(str string) -> string

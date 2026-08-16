@@ -1,0 +1,82 @@
+// ============================================================
+// commander.js — Argument model (positional command-arguments)
+// Source of truth: lab/commander-src/lib/argument.js
+// ============================================================
+
+type ArgumentSyntax string
+	~ the name as written by the user: '<required>', '[optional]', bare 'name'
+	~ (bare means required); a trailing '...' inside the brackets marks variadic
+	nonEmpty
+
+type ArgumentName string
+	~ bare argument name with brackets and '...' stripped
+	nonEmpty
+
+class Argument
+	~ Describes a single positional command-argument: required or optional,
+	~ possibly variadic (last position only), with optional default, choices
+	~ and custom parsing. Consumed by Command during parsing and help rendering.
+	uses: none
+
+	readonly description string
+	readonly required bool
+		~ default true; '<name>' explicit required, '[name]' optional, bare name required
+	readonly variadic bool
+		~ true when the name inside the brackets ends with '...'
+	readonly defaultValue OptionValue?
+	readonly defaultValueDescription string?
+	readonly parseArg ParseArgFn?
+	readonly argChoices string[]?
+
+	init(name ArgumentSyntax, description string = '')
+		steps:
+			if ~ name starts with '<' -> ~ required := true, strip the brackets
+			else
+				if ~ name starts with '[' -> ~ required := false, strip the brackets
+				else
+					~ required := true, name used as-is
+			if ~ stripped name ends with '...' -> ~ variadic := true, strip the dots
+
+	// ---- fluent configuration (mirrors Option)
+
+	op default(value, description string?) -> self
+		effects: ~ sets defaultValue and defaultValueDescription
+
+	op argParser(fn ParseArgFn?) -> self
+		effects: ~ sets parseArg
+
+	op choices(values string[]) -> self
+		effects:
+			~ stores a copy of values in argChoices and installs a parseArg that
+			~ throws InvalidArgumentError('Allowed choices are <list>.') for anything
+			~ outside the choices; for a variadic argument the installed parser
+			~ accumulates via collectValue (identical mechanism to Option.choices)
+
+	op argRequired() -> self
+		effects: ~ required := true
+
+	op argOptional() -> self
+		effects: ~ required := false
+
+	// ---- queries
+
+	op name() -> ArgumentName
+		guarantees purity
+
+	fn collectValue(value, previous OptionValue?) -> OptionValue
+		guarantees purity
+		~ variadic accumulation: fresh [value] when previous is the default or not
+		~ an array, else previous extended with value (same contract as
+		~ Option.collectValue, see SEE.collect-note)
+
+	hlpr humanReadableArgName() -> string
+		guarantees purity
+		~ help-usage rendering: name plus '...' when variadic, wrapped in '<>'
+		~ when required, '[]' when optional
+		example:
+			~ new Argument('[files...]').humanReadableArgName() -> '[files...]'
+
+ref collect-note #collect-note
+	~ in the source collectValue lives on both Option and Argument as _collectValue
+	~ and humanReadableArgName is a module-local free function taking the argument;
+	~ the spec attaches them to the classes they describe — surface layout is IDC

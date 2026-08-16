@@ -60,7 +60,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   bez zmian = kopia, proza zbędna; `getChars`/`getStyleIds` → `-> view …`;
   `register` — kopiuje = domyślne), `parser.hhhop` (`Document.lines` — rozstrzygnąć:
   `view` na wynik `scan`), fixtures, luka 14 zamknięta.
-- [ ] **Luka 1 z `parser.hhhop` (rekurencyjne struktury)** — `Block.children Block[]`,
+- [x] (2026-08-16) **Zrealizowane wcześniej w spec** — §5.4 ma już zdanie
+  „Types may be recursive: a type may reference itself, directly or through
+  another type"; zostaje tylko część toolingowa (fixture z rekurencją).
+  Oryginalny punkt:
+  **Luka 1 z `parser.hhhop` (rekurencyjne struktury)** — `Block.children Block[]`,
   `TypeNode.args TypeNode[]`, `StepLine.children StepLine[]`: v1 nic nie mówi o
   strukturze odwołującej się do siebie; przyjęto, że legalne (TS pozwala,
   „przy wątpliwościach rozstrzyga TypeScript”). Do zrobienia: jedno zdanie w
@@ -1150,6 +1154,129 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   parser traktuje ją jako prozę na każdym poziomie; spec §3.5 mówi tylko o etykiecie
   „w linii”. Warto doprecyzować: etykieta pliku / komponentu jako marker.
 
+## Luki zauważone przy spec commandera (lab/commander-hhhop, 2026-08-16)
+
+- [x] (2026-08-16) **Wpisane do spec: `-> self` (§5.9 + §18 + §20)** — małe
+  `self` jako cały typ zwrotu = zwraca odbiorcę (transliteracja TS `: this`);
+  `view self` = sprzeczność, `deferred self` legalne, zakaz na `api`; twarde
+  wymaganie w §20. Rozważone i odrzucone: `-> this` verbatim (drugie słowo
+  obok `self`), konwencja przy `view Self`, guarantee `chaining`. Do zrobienia
+  później: `lab/commander-hhhop` settery `view Self` → `self`; tooling.
+  Oryginalny punkt:
+  **Fluent API / „returns self for chaining"** — commander ma kilkanaście setterów
+  `x(): this`. Zapisane jako `-> view Self` (żywa referencja, nie kopia — literalnie
+  zgodne z §11.4), ale intencja „to jest ten sam obiekt, wołaj łańcuchowo" jest
+  silniejsza niż „żywy widok". Kandydat: named guarantee `chaining` albo skrót
+  w nagłówku (`-> Self` z domyślnym view?); na razie proza + `view Self` wystarcza.
+- [x] (2026-08-16) **Wpisane do spec: akapit „Any base is legal" w §5.1** —
+  baza `type` = dowolny typ języka referencyjnego (funkcyjny, unia, generyk);
+  katalog ograniczeń tylko dla baz z tabeli, dla pozostałych wymogi prozą.
+  Tooling — później. Oryginalny punkt:
+  **Typ funkcyjny jako nazwany typ** — `type ParseArgFn fn(string, OptionValue) ->
+  OptionValue`: §5.1 opisuje `type` jako „baza + ograniczenia", bazy funkcyjne
+  nieopisane wprost (§4 dopuszcza `fn() -> void` jako typ). Przyjęte jako legalne;
+  jedno zdanie w §5 by domknęło.
+- [x] (2026-08-16) **Wpisane do spec: przeciążenia `op` (§11.3 + §15.2 + §18)**
+  — zakaz zdjęty; `fn`/`hlpr`/`op` przeciążalne z nagłówkami zgrupowanymi,
+  każde przeciążenie z własnymi sekcjami; przykład kanoniczny: getter/setter
+  po arności (`op name() -> string` / `op name(str string) -> self`); override
+  gołym nagłówkiem nadpisuje całą grupę. Rozważone i odrzucone: para jako
+  `prop` (ginie fluent i metodowa powierzchnia), sankcja unii zwrotu.
+  Do zrobienia później: `lab/commander-hhhop` gettery/settery na przeciążenia;
+  tooling. Oryginalny punkt:
+  **Getter/setter w jednej metodzie (przeciążenie po arności)** — commander ma
+  kilkanaście `name(str?)`: bez argumentu zwraca wartość, z argumentem ustawia
+  i zwraca `this`. `op` nie może być przeciążone (§11.3), więc zapisane jako
+  jeden nagłówek z unią zwrotu (`-> view Self | string`) + proza — czytelne,
+  ale typ „zależny od arności" jest niewyrażalny. Świadomie zostawione prozą;
+  ewentualny kandydat v2: przeciążenia `op` z identycznym kontraktem.
+- [x] (2026-08-16) **Odłożone do szarej strefy** — decyzja właściciela: §7
+  bez zmian; powstał nienormatywny rejestr `spec/hhhop-gray-areas.md`
+  (pierwszy wpis: bus per instancja + dynamiczne nazwy eventów, z obejściem
+  z commander-hhhop i kandydatami na rozstrzygnięcie). Wraca przy drugim
+  przypadku użycia. Oryginalny punkt:
+  **Bus per instancja** — Command dziedziczy po EventEmitterze i emituje
+  eventy kluczowane nazwą opcji (`option:pepper`) na własnej instancji. §7
+  zakłada busy jako infrastrukturę na poziomie korpusu; zapisane jako
+  `bus SelfEmitter` z prozą „strictly per-instance" i payload niosący
+  tożsamość zamiast dynamicznej nazwy eventu. Działa, ale to naciąganie
+  modelu — warte odnotowania jako ograniczenie messagingu.
+- [x] (2026-08-16) **Wpisane do spec: `-> never` verbatim (§11.1 + §18)** —
+  legalne tylko jako cały typ zwrotu (bez unii, bez `deferred`), formalny
+  `return` w ciele = sprzeczność; koncept międzyjęzykowy (Rust `!`, Kotlin
+  `Nothing`, PHP `never`). Api/never nieadresowane (minimalizm). Tooling —
+  później. Oryginalny punkt:
+  **Nigdy-nie-wraca (`never`)** — `Command.error()`/`help()`/`exit()` kończą
+  proces albo rzucają przez exitOverride; hhhop nie ma odpowiednika `never`,
+  zostaje proza „never returns". Drobne; TS ma słowo, więc może verbatim.
+
+## Luki zauważone przy spec zod (lab/zod-hhhop, 2026-08-16, przyrost 1)
+
+- [ ] (Odłożone 2026-08-16 — osobna sesja projektowa, decyzja właściciela)
+  **Generyki / inferencja typów** — cały statyczny wymiar zod
+  (`$ZodType<Output, Input>`, `core.output<T>`, inferencja) jest w hhhop
+  niewyrażalny: brak deklaracji generycznych komponentów i typów zależnych
+  od parametru. Obejście: `type ParsedValue IMPL` wszędzie, wymiar statyczny
+  poza spec. Największa znana luka języka; kandydat do osobnej sesji
+  projektowej (albo świadome „hhhop opisuje kontrakt runtime" w §23).
+- [x] (2026-08-16) **Odłożone do szarej strefy** — wpis „MaybeAsync" w
+  `spec/hhhop-gray-areas.md` z obejściem, analizą wzorców klienta
+  (zawsze-await / sprawdź-i-rozgałęź / granica trybu) i kandydatem
+  `deferred?`; wraca przy drugim przypadku użycia. Oryginalny punkt:
+  **MaybeAsync (sync-albo-Promise)** — rdzeń zod jest sync-first i eskaluje
+  do async dopiero, gdy schema/check faktycznie zwróci Promise; `deferred`
+  jest statyczne (wszystko albo nic). Obejście: `type MaybeAsyncPayload IMPL`
+  + proza o eskalacji. Kandydat do szarej strefy.
+- [x] (2026-08-16) **Wpisane do spec: akapit „Function types are greedy" w §4**
+  — po `->` wszystko do końca wyrażenia to typ zwrotu (`fn() -> A | B`,
+  `fn() -> Item[]`); kolekcja funkcji = `Array<fn(...) -> T>`. Domyka też
+  roboczą regułę luki 7 (precedencja `|` vs `->`). Tooling — później.
+  Oryginalny punkt:
+  **Tablica typów funkcyjnych** — `fn(ZodSchema) -> void[]` jest dwuznaczne
+  (precedencja `[]` vs `->`); trzeba pisać `Array<fn(ZodSchema) -> void>`.
+  Pokrewne luce 7 z parser.hhhop (precedencja `|` vs `->`). Drobne —
+  jedno zdanie w §4/§5 by domknęło.
+- [x] (2026-08-16) **Wpisane do spec: podpunkt w §2** — kolejność deklaracji
+  bez znaczenia, odwołania wprzód legalne (w pliku i między plikami);
+  rekurencja §5.4 wynika z tej samej reguły. `issues.hhhop` poprawione na
+  `Issue[]`, obejściowa nota usunięta. Oryginalny punkt:
+  **Unia struktur a odwołania wprzód** — zagnieżdżone listy issue w
+  `IssueInvalidUnion` musiały być stypowane bazą (`IssueBase[]`) zamiast unią
+  `Issue`, bo unia jest deklarowana po strukturach, które ją tworzą; spec §2
+  mówi „cały katalog czytany razem", więc to chyba legalne — do potwierdzenia
+  (czy kolejność deklaracji w pliku ma znaczenie?).
+
+## Obserwacje po sesji zod (2026-08-16, refleksja końcowa)
+
+- **Drugi motyw dla punktu o załącznikach** — `ref format-regexes` w
+  `lab/zod-hhhop/schemas.hhhop`: spec wskazuje zewnętrzny artefakt
+  (`regexes.ts`) jako normatywny („skopiuj verbatim, nie wymyślaj
+  ekwiwalentu"). To dokładnie scenariusz (1) punktu „Załączanie plików
+  źródłowych do spec" — punkt ma teraz dwa niezależne przypadki użycia
+  (tamten pierwotny + ten).
+- [ ] **Eksperyment: dual-trait przez `follows`** — zod ma obiekty będące
+  naraz schematem i checkiem (`ZodStringFormat`, `ZodCustom`); zapisane
+  `extends` + prozą. Hipoteza: `pattern` + `follows` (§8) już wyraża
+  kompozycję kontraktów — `class ZodStringFormat extends ZodString follows
+  CheckBehavior`. Do przetestowania przepisaniem tych dwóch klas; jeśli
+  działa, to pierwszy poważny use-case `pattern` poza Singletonem.
+- **Granica języka (obserwacja, bez akcji)** — behawioralna maszyneria zod
+  (kierunki parse/encode, aborted/fallback, kolejność checks-vs-parse)
+  wyraziła się istniejącymi środkami; największa luka to wymiar statyczny
+  (generyki — punkt odłożony). Systematyczny dryf: im bardziej algorytmiczna
+  biblioteka, tym więcej treści w prozie zamiast krokach — słownik §13 jest
+  pod „wywołaj/rzuć/zwróć", nie pod „scal issues z prefiksem ścieżki".
+  Świadomie NIE rozbudowywać słownika na zapas; traktować jako kryterium
+  doboru projektów, w których hhhop błyszczy.
+- **Etykiety jako kotwice międzyplikowe (potwierdzenie wzorca)** —
+  `#FallbackOverride` (ZodOptional ← ZodCatch), `#UnrecognizedNeverAborts`
+  (ZodObject ← ZodPipe): sprzężenia między odległymi komponentami mają w
+  `#`/`SEE` naturalny nośnik; niewidoczne przy commanderze, kluczowe przy zod.
+- **`IDC` jako regulator rozdzielczości (potwierdzenie)** — `api.hhhop`:
+  ~1800 linii źródła → ~70 linii spec (wzorzec + katalog prozą + jawne IDC).
+  Placeholdery §3.6 to narzędzie świadomego ustawiania rozdzielczości spec,
+  nie znaczniki niedokończenia.
+
 ## Rozbieżności spec ↔ implementacja (odkryte przy pisaniu hhhop-cli, 2026-08-15)
 
 Zapisane, nie naprawione — decyzja, czy zmienić spec w `lab/hhhop/`, należy do przeglądu.
@@ -1172,6 +1299,33 @@ Zapisane, nie naprawione — decyzja, czy zmienić spec w `lab/hhhop/`, należy 
 7. `parseSectionHeader('requires purity')` → w specu „null”, implementacja też, ale
    potem linia ląduje w `unknownMember` — komunikat mógłby mówić „named guarantee tylko
    pod guarantees”.
+
+## Luki i obserwacje po sesji fastify (2026-08-16, `lab/fastify-hhhop/`)
+
+- [ ] **`-> self` w `utility` z parametrem `&`** — fastify nie ma klas dla
+  instancji/dekoratorów; w `plugins.hhhop` napisałem
+  `op decorate(&instance ..., ...) -> self`, gdzie „sobą" jest argument `&`,
+  a nie receiver — naciągnięcie §5.9 (spec definiuje `self` jako receiver).
+  Do rozstrzygnięcia: doprecyzować §5.9 (np. „w utility `self` = pierwszy
+  parametr `&`"), zakazać, albo wprowadzić `-> &param`.
+- [ ] **Otwarte/rozszerzalne obiekty** — `FastifyInstance` to literał
+  rozbudowywany w runtime (avvio dopina register/ready/close, dekoratory
+  dowolne członki). Zapisane jako `app` + proza; język nie umie powiedzieć
+  „ta powierzchnia jest jawnie rozszerzalna przez klientów", a to sedno
+  kontraktu decorate/register. Trzeci podobny przypadek (EventEmitter
+  commandera, trait-y zod) — możliwy wspólny mianownik: „powierzchnia
+  dynamiczna".
+- Obserwacja (bez akcji, minimalizm): `bodyPhase` i klasyfikacja payloadu
+  w `Reply.send` to naturalne tabele decyzyjne (kind → zachowanie); w steps
+  wychodzą jako drabinka if-ów z prozą — czytelne, lecz rozwlekłe.
+- Obserwacja: wzorzec „zamrożenie w fazie boot" (`#FrozenAtPreReady` —
+  konfiguracja zbierana do momentu T, potem niemutowalna) powtarza się
+  w trzecim projekcie (fastify preReady, zod lazy metadata, commander
+  parse). Etykieta + `invariants` wystarczają; kolejne potwierdzenie
+  idiomu „etykiety jako kotwice".
+- Do szarej strefy poszły (wpisy w `spec/hhhop-gray-areas.md`,
+  2026-08-16): dualna konwencja callback/promise (arność jako
+  dyskryminator) i thenable nie będący `deferred` (`#ReplyThenable`).
 
 ## Zrobione
 

@@ -1,0 +1,97 @@
+// ============================================================
+// fastify core — the request lifecycle
+// Source of truth: lab/fastify-src/lib/handle-request.js, lib/route.js
+//                  (runPreParsing), lib/reply.js (send pipeline),
+//                  lib/error-handler.js
+// ============================================================
+// The full order, each stage optional (null chain -> skipped):
+//   onRequest -> preParsing -> body parsing -> preValidation -> validation
+//   -> preHandler -> handler -> preSerialization -> serialization -> onSend
+//   -> wire -> onResponse
+// An error at any stage jumps to the ERROR path: onError hooks -> error
+// handler chain -> its output re-enters at onSend. reply.sent short-circuits
+// whatever remains. This file specifies the stages between routing (which
+// ran onRequest) and the send pipeline (reply's own sections).
+
+utility RequestFlow
+	uses: RouteContext
+	uses: HookRunners
+	uses: ContentTypeParsing
+	uses: SchemaValidation
+
+	fn bodyPhase(request ParsedValue, reply ParsedValue) -> void
+		~ entered after onRequest (and preParsing, which may have replaced
+		~ the payload stream)
+		steps:
+			if ~ method is bodyless (GET/HEAD/TRACE) -> ~ skip to validation
+				~ phase; a body, if sent, is ignored
+			if ~ method QUERY and content-type missing or body empty
+				~ 400 with FST_ERR_ROUTE_MISSING_CONTENT_TYPE /
+				~ FST_ERR_ROUTE_MISSING_CONTENT (RFC: QUERY requires both)
+			if ~ content-type header absent
+				if ~ body empty (no content-length > 0, no transfer-encoding)
+					~ skip parsing — request.body stays undefined
+				else -> ~ run the catch-all ('') parser if any
+			else
+				~ parse the header (FST_ERR_CTP_INVALID_MEDIA_TYPE 415 when
+				~ malformed) and run the matching parser —
+				~ SEE.ContentTypeParsing.run; parser errors send with
+				~ Connection: close (the unread body poisons the socket)
+			~ on success: request.body := parsed value; continue
+
+	fn validationPhase(request ParsedValue, reply ParsedValue) -> void
+		steps:
+			~ run preValidation chain if present
+			~ result := SchemaValidation.validate(context, request) — false,
+			~ an error, or a promise of either (async validators escalate per
+			~ the MaybeAsync gray-area entry)
+			if ~ validation failed
+				if ~ route option attachValidation
+					~ request.validationError := error; CONTINUE to the handler
+					~ (the route author handles it) #AttachValidation
+				else -> ~ send the error (status 400, code FST_ERR_VALIDATION,
+					~ .validation = raw findings, .validationContext = the part)
+			~ run preHandler chain if present
+
+	fn handlerPhase(request ParsedValue, reply ParsedValue) -> void
+		~ wrapped in a diagnostics_channel tracing span when subscribed
+		steps:
+			~ result := context.handler(request, reply)
+			if ~ result is a thenable
+				~ await; a resolved value is sent UNLESS the reply was already
+				~ sent or hijacked meanwhile; resolving undefined while nothing
+				~ was sent leaves the request hanging is the author's bug —
+				~ except an async handler that already called reply.send;
+				~ a rejection enters the error path (a rejection with no value
+				~ -> FST_ERR_SEND_UNDEFINED_ERR)
+			else if ~ result !== undefined -> call ~ reply.send(result)
+			~ (a sync handler returning undefined must have called
+			~ reply.send itself, now or later)
+
+	fn errorPath(reply ParsedValue, err FstError) -> void
+		steps:
+			if ~ onError chain present and not already inside error handling
+				~ run it with the error as payload; handlers may observe/log
+				~ but their return value is IGNORED and reply.send inside them
+				~ throws FST_ERR_SEND_INSIDE_ONERR
+			~ pick handler := reply-scoped next-handler or context.errorHandler
+			~ (the chain built by buildErrorHandler: each setErrorHandler
+			~ layer prototypally links to its parent)
+			~ strip content-type/content-length headers (the error body will
+			~ re-negotiate them)
+			~ run handler(error, request, reply); sync return / resolved value
+			~ is sent; a THROW moves reply's next-handler pointer one link up
+			~ the chain and re-enters errorPath — the chain bottom is the
+			~ fallback: serialize {error: statusText, code, message,
+			~ statusCode} with the response-schema serializer when one matches
+			~ the status, else the built-in error serializer, and write it raw
+			~ #ErrorHandlerChain
+		~ status resolution: error.status or error.statusCode when >= 400,
+		~ else 500; error.headers are merged into the reply
+
+	fn onResponsePhase(reply ParsedValue) -> void
+		~ armed on the raw response finish/error events (only when logging,
+		~ onResponse hooks or handlerTimeout require it): stamp elapsed time,
+		~ disarm the handler timeout, release socket bookkeeping, run
+		~ onResponse chain (all handlers — reply.sent no longer gates), then
+		~ emit the request-completed log line

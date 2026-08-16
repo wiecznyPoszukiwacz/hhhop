@@ -21,6 +21,13 @@ w języku docelowym dostarcza człowiek lub AI na jej podstawie.
   kompletności języka na realnym kodzie (co się nie dało zapisać → kandydat
   na nową konstrukcję). `lab/hhhop/` to specyfikacja parsera hhhop w hhhop
   (dogfooding) wraz z listą luk języka i notatnikiem `TODO.md`.
+- `docs/` — materiały dla użytkownika języka: `quickstart.md` (od klona do
+  pierwszego `hhhop check`), `cheatsheet.md` (ściąga składni na jedną stronę),
+  `ai-contract-prompt.md` (snippet do zlecania implementacji AI).
+- `templates/` — szablony startowe `.hhhop` do kopiowania (komponent, typy,
+  maszyna stanów); przechodzą `hhhop check` bez diagnostyk.
+- `FEEDBACK.md` — notatnik early adoptera: zgrzyty i braki języka wychwycone
+  podczas realnego użycia, do późniejszego wchłonięcia przez TODO/spec.
 - `tooling/` — narzędzia: `hhhop-cli/` (parser + linter + CLI `hhhop check|dump|report`
   w TypeScript, implementacja `lab/hhhop/`) i `tree-sitter-hhhop/` (podświetlanie
   składni w edytorach).

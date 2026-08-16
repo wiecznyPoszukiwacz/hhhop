@@ -1,0 +1,123 @@
+// ============================================================
+// fastify core — Request and Reply
+// Source of truth: lab/fastify-src/lib/request.js, lib/reply.js
+// ============================================================
+// Both are per-encapsulation-context constructor families: each register()
+// derives a child constructor (so decorateRequest/decorateReply stay local),
+// and each request instantiates the route context's pair. Decorated default
+// values are stamped onto every instance at construction.
+
+class Request
+	~ wraps the raw node req; one per request
+	uses: none
+
+	~ own fields: id (genReqId product), params (router captures), raw,
+	~ query (querystringParser product), log (child logger), body
+	~ (undefined until the body phase assigns it)
+	~ getters: url, originalUrl, method, headers (raw headers, plus an
+	~ overlay settable via `headers =` — used by light-my-request),
+	~ host/hostname/port (host header, ':authority' on http2, [] -aware
+	~ IPv6 split), protocol, ip/ips, socket, server, is404, mediaType
+	~ (lazily parsed content-type), routeOptions (a reduced read-only view
+	~ of the route context)
+	~ trustProxy variant: when the option is set, ip/ips/host/protocol
+	~ consult x-forwarded-* headers gated by the trust function (bool,
+	~ hop count, CIDR list, or predicate) #TrustProxy
+
+	op signal() -> ParsedValue
+		~ lazily materialized AbortSignal wired to the raw socket close;
+		~ shared with the handlerTimeout mechanism when armed
+
+	op getValidationFunction(httpPartOrSchema ParsedValue) -> ParsedValue?
+	op compileValidationSchema(schema ParsedValue, httpPart string?) -> ParsedValue
+		~ compiles through the context/instance validator compiler and caches
+		~ per schema object (WeakMap on the route context)
+	op validateInput(input ParsedValue, schema ParsedValue, httpPart string?) -> bool
+		~ run an (existing or freshly compiled) validator against arbitrary
+		~ input; FST_ERR_REQ_INVALID_VALIDATION_INVOCATION when neither a
+		~ known part nor a schema object is given
+	op getDecorator(name string) -> ParsedValue
+	op setDecorator(name string, value ParsedValue) -> void
+		~ both assert the decorator was DECLARED (FST_ERR_DEC_UNDECLARED) —
+		~ the safe alternative to raw property access
+
+class Reply
+	~ wraps the raw node res; one per request. Fluent: every setter below
+	~ returns the receiver.
+	uses: Request
+
+	~ getters: raw, request, log, server, elapsedTime, mediaType, statusCode
+	~ (also assignable — alias of code()), routeOptions,
+	~ sent — true once hijacked or the raw response ended #SentSemantics
+
+	op code(statusCode integer) -> self
+		~ alias status(); throws FST_ERR_BAD_STATUS_CODE outside 100..599
+	op header(key string, value ParsedValue?) -> self
+		~ case-insensitive; set-cookie ACCUMULATES into a list instead of
+		~ replacing; headers(map) is the bulk form
+	op getHeader(key string) -> ParsedValue?
+		~ fastify's pending headers first, then headers already set on raw;
+		~ getHeaders() merges both; hasHeader/removeHeader consistent with it
+	op type(contentType string) -> self
+	op trailer(key string, resolver fn(ParsedValue, ParsedValue) -> deferred string) -> self
+		~ registers an HTTP trailer computed AFTER the payload (callback or
+		~ promise); forces Transfer-Encoding: chunked; names that must not be
+		~ trailers (content-length, set-cookie, ...) throw
+		~ FST_ERR_BAD_TRAILER_NAME; hasTrailer/removeTrailer accompany
+	op serializer(custom fn(ParsedValue) -> string) -> self
+		~ per-reply payload serializer, overriding route/instance defaults
+	op redirect(url string, statusCode integer?) -> self
+		~ location header + status (explicit code(), else 302) + empty send
+	op hijack() -> self
+		~ "the response is mine now": fastify stops touching raw, disarms the
+		~ handler timeout, releases socket bookkeeping; the pipeline treats
+		~ the reply as sent (websocket/upgrade escape hatch)
+	op callNotFound() -> self
+		~ re-dispatches the request into the encapsulated 404 context
+		~ (SEE.EncapsulatedNotFound)
+	op writeEarlyHints(hints ParsedValue, callback fn() -> void?) -> self
+
+	op send(payload ParsedValue?) -> self
+		~ THE exit point; classify the payload, then run the send pipeline
+		~ (preSerialization? -> onSend -> wire)
+		steps:
+			if ~ called inside an onError hook -> ~ throw FST_ERR_SEND_INSIDE_ONERR
+			if ~ already sent -> ~ warn FST_ERR_REP_ALREADY_SENT and drop
+			if ~ payload is an Error or the error flag is set -> ~ errorPath
+			~ dispatch on payload kind:
+			~ - undefined -> straight to onSend (no body decisions yet)
+			~ - node stream / web stream / fetch Response -> onSend untouched
+			~   (Response contributes its status and headers at wire time;
+			~   a consumed Response body throws
+			~   FST_ERR_REP_RESPONSE_BODY_CONSUMED, a locked web stream
+			~   FST_ERR_REP_READABLE_STREAM_LOCKED)
+			~ - Buffer/TypedArray -> content-type octet-stream default, onSend
+			~ - string WITHOUT explicit content-type -> text/plain default
+			~ - anything else (and strings under a json content-type):
+			~   content-type defaults to application/json; charset=utf-8 is
+			~   appended to a user content-type lacking one; a non-string goes
+			~   through preSerialization hooks then the serializer (per-reply
+			~   serializer > route replySerializer > response-schema compiled
+			~   fn for the status > JSON.stringify) #SerializerPrecedence
+		~ wire stage (after onSend, which may have replaced the payload):
+		~ trailers force chunked encoding; null payload -> content-length: 0
+		~ (except 1xx/204/304/HEAD); 1xx/204 strip content-type and length;
+		~ content-length is (re)computed from actual byte length unless HEAD;
+		~ streams pipe with mutual teardown (client gone -> source destroyed,
+		~ source error before headers -> errorPath, after headers -> log +
+		~ socket destroy); http2 payloads above 64KiB are chunk-written
+
+	op serialize(payload ParsedValue) -> string
+		~ the serializer precedence applied on demand, without sending
+	op getSerializationFunction(schemaOrStatus ParsedValue, contentType string?) -> ParsedValue?
+	op compileSerializationSchema(schema ParsedValue, httpStatus ParsedValue?, contentType string?) -> ParsedValue
+	op serializeInput(input ParsedValue, schema ParsedValue, httpStatus ParsedValue?, contentType string?) -> string
+		~ mirror of the Request validation trio, for response schemas;
+		~ missing compiled fn for a named status ->
+		~ FST_ERR_MISSING_SERIALIZATION_FN
+	op getDecorator(name string) -> ParsedValue
+
+	~ a Reply is THENABLE: awaiting it resolves when the response stream
+	~ finishes (premature client close counts as success; other stream
+	~ errors reject) — this is what lets an async handler end with
+	~ 'return reply' #ReplyThenable

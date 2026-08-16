@@ -1,0 +1,91 @@
+// ============================================================
+// fastify core — hooks
+// Source of truth: lab/fastify-src/lib/hooks.js
+// ============================================================
+// Two hook families share one registry but different execution engines:
+// - APPLICATION hooks (onRoute, onRegister, onReady, onListen, preClose,
+//   onClose) fire on boot/shutdown events and walk the encapsulation tree;
+// - LIFECYCLE hooks (onRequest, preParsing, preValidation, preHandler,
+//   preSerialization, onSend, onResponse, onTimeout, onError,
+//   onRequestAbort) fire per request, on the chain captured in the route's
+//   context at registration time.
+// Every hook fn supports the dual convention: callback style (extra `done`
+// parameter, arity-detected) or promise style (returned thenable awaited);
+// both styles must never be mixed by one fn — undefined behavior otherwise.
+
+type HookName string
+	~ one of the sixteen names above; anything else -> FST_ERR_HOOK_NOT_SUPPORTED
+
+class HookStore
+	~ per-instance registry: one fn list per hook name, execution order =
+	~ registration order
+	uses: none
+
+	op add(hook HookName, handler fn() -> void) -> void
+		~ handler signatures vary per hook; arity checked lazily at run time
+		throws: ~ FST_ERR_HOOK_INVALID_TYPE when hook is not a string;
+			~ FST_ERR_HOOK_NOT_SUPPORTED for an unknown name;
+			~ FST_ERR_HOOK_INVALID_HANDLER when handler is not a function
+
+	hlpr buildChild(parent HookStore) -> HookStore
+		guarantees purity
+		~ the encapsulation copy (SEE.Encapsulation): lifecycle hooks plus
+		~ onRoute/onRegister are CLONED into the child (parent's handlers run
+		~ for the child's routes too, and later parent additions do NOT leak
+		~ into already-created children); onReady, onListen and preClose start
+		~ EMPTY — those walk the instance tree at run time instead #TreeVsCopy
+
+utility HookRunners
+	~ the execution engines; all run handlers STRICTLY sequentially — a
+	~ handler's completion (done() or promise settle) gates the next one
+	uses: HookStore
+
+	fn runApplicationHooks(hook HookName, instance ParsedValue) -> deferred void
+		~ engine for onReady and preClose: run the instance's own handlers in
+		~ order, then recurse into each child (registration order) — the whole
+		~ traversal is threaded through the avvio boot queue so plugins loaded
+		~ later still precede their onReady
+		steps:
+			iterate over ~ instance's handlers for the hook
+				~ run handler bound to the instance; callback or promise style
+				if ~ handler failed -> ~ map the error (avvio timeout ->
+					~ FST_ERR_HOOK_TIMEOUT with the hook and fn name appended,
+					~ other avvio codes via AvvioTranslation) and abort the walk;
+					~ the boot/close continues with the error propagated
+			iterate over ~ children as child
+				call ~ runApplicationHooks(hook, child)
+
+	fn runOnListenHooks(instance ParsedValue) -> void
+		~ onListen is NON-FAILING: an error is logged on the instance's logger
+		~ and the walk continues; listen() has already succeeded and must not
+		~ be retracted. Same tree order as runApplicationHooks.
+
+	fn runLifecycleChain(handlers Array<fn() -> void>, request ParsedValue, reply ParsedValue) -> deferred void
+		~ engine for onRequest/preValidation/preHandler/onTimeout/onResponse:
+		~ each handler gets (request, reply, done); a handler that already
+		~ ended the response (reply.sent) short-circuits the rest of the chain
+		~ silently (onResponse is the exception — it always runs all handlers,
+		~ the response is over anyway); first error stops the chain and routes
+		~ to error handling. A promise rejecting with no value is normalized
+		~ to FST_ERR_SEND_UNDEFINED_ERR.
+
+	fn runPayloadChain(handlers Array<fn() -> void>, request ParsedValue, reply ParsedValue, payload ParsedValue) -> deferred ParsedValue
+		~ engine for onSend and preSerialization: handlers additionally
+		~ receive the current payload and may REPLACE it — done(err, newPayload)
+		~ or resolving the promise with a value swaps the payload flowing to
+		~ the next handler and ultimately to the wire; resolving undefined
+		~ keeps the current payload
+
+	fn runPreParsingChain(handlers Array<fn() -> void>, request ParsedValue, reply ParsedValue) -> deferred void
+		~ preParsing's payload is the raw request STREAM: a handler may return
+		~ a replacement stream (stored on the request for the body parser);
+		~ reply.sent short-circuits as in runLifecycleChain
+
+	fn runOnRequestAbortChain(handlers Array<fn() -> void>, request ParsedValue) -> deferred void
+		~ fired when the client goes away mid-request; handlers get (request,
+		~ done) only — there is no reply to write to
+
+	#HookErrorFlow ~ a lifecycle hook error does not throw to the caller: it
+		~ is handed to the route's error handler (onError hooks run, then the
+		~ error response is produced). onError handlers themselves must NOT
+		~ send a reply — FST_ERR_SEND_INSIDE_ONERR guards it.

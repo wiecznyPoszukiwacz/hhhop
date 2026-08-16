@@ -14,7 +14,7 @@ export const BUILTIN_TYPE_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 const MEMBER_KEYWORDS: ReadonlySet<string> = new Set<MemberKind>([
-	'state', 'prop', 'readonly', 'constructor', 'init', 'destructor', 'op', 'fn', 'when', 'get', 'set',
+	'state', 'prop', 'readonly', 'constructor', 'init', 'destructor', 'op', 'fn', 'hlpr', 'when', 'get', 'set',
 ]);
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -137,12 +137,22 @@ export class HeaderParser {
 			if (kind === 'when') {
 				this.sink.add('error', 'malformedHeader', `Event handler \`${header.name}\` must not declare a return type (§17).`, span);
 			}
-			header.returnType = this.types.parse(after.slice(2), span);
+			let returnText = after.slice(2).trim();
+			const onFail = /^([\s\S]*?)\s+on\s+fail\s+([\s\S]+)$/.exec(returnText);
+			if (onFail !== null) {
+				returnText = (onFail[1] ?? '').trim();
+				header.onFail = this.types.parse((onFail[2] ?? '').trim(), span);
+			}
+			const view = /^(deferred\s+)?view\s+([\s\S]+)$/.exec(returnText);
+			if (view !== null) {
+				header.view = true;
+				returnText = `${view[1] ?? ''}${view[2] ?? ''}`;
+			}
+			header.returnType = this.types.parse(returnText, span);
 		} else if (after.length > 0) {
 			this.sink.add('error', 'malformedHeader', `Unexpected \`${after}\` after the parameter list of \`${header.name}\`.`, span);
-		} else if (kind !== 'when') {
-			this.sink.add('error', 'missingReturnType', `\`${header.name}\` declares parameters but no return type; write \`-> <Type>\` (or \`-> TBD\`).`, span);
 		}
+		// A header without `->` reads as `-> void` (§11.1) — not a diagnostic.
 		return header;
 	}
 
@@ -214,12 +224,15 @@ export class HeaderParser {
 	 */
 	public parseParameter(text: string, span: Span): Parameter {
 		const [headRaw, ...defaultParts] = splitTopLevel(text, '=');
-		const head = (headRaw ?? '').trim();
+		let head = (headRaw ?? '').trim();
+		const byRef = head.startsWith('&');
+		if (byRef) head = head.slice(1).trim();
 		const hasDefault = defaultParts.length > 0;
 		const defaultText = defaultParts.join('=').trim();
 		const tokens = head.split(/\s+/).filter(token => token.length > 0);
 		const first = tokens[0] ?? '';
 		const parameter: Parameter = { form: hasDefault ? 'withDefault' : 'nameAndType', span };
+		if (byRef) parameter.byRef = true;
 		if (hasDefault) parameter.default = defaultText;
 		if (tokens.length === 0) {
 			this.sink.add('error', 'malformedParameter', `Empty parameter in \`${text}\`.`, span);

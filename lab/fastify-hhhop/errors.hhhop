@@ -1,0 +1,79 @@
+reference lang JavaScript
+
+// ============================================================
+// fastify core — error catalog
+// Source of truth: lab/fastify-src/lib/errors.js
+// ============================================================
+// Every fastify error is produced by one factory (external @fastify/error):
+// a code, a printf-style message template, an optional HTTP status code and
+// an optional base error class. The catalog is ~120 uniform entries grouped
+// by subsystem — the pattern is specified once, the catalog as prose.
+
+external ErrorFactory
+	~ the @fastify/error package: createError(code, template, statusCode?,
+	~ Base?) returns an Error subclass whose constructor interpolates its
+	~ arguments into the template ('%s' placeholders)
+
+struct FstError
+	~ the shape every produced error instance carries
+	code string
+		~ 'FST_ERR_<SUBSYSTEM>_<NAME>' — stable, part of the public API;
+		~ matching on code (not message) is the supported client pattern
+	message string
+		~ template with the constructor args interpolated
+	statusCode integer?
+		~ the HTTP status the default error handler will respond with;
+		~ absent -> 500 at response time
+	~ base class is Error unless the entry names TypeError/RangeError —
+	~ picked to match what a native JS API would throw for the same mistake
+
+// representative entries, one per structural variant:
+
+error FstErrNotFound
+	~ FST_ERR_NOT_FOUND, 'Not Found', 404 — plain entry, Error base
+
+error FstErrOptionsNotObj
+	~ FST_ERR_OPTIONS_NOT_OBJ, 'Options must be an object', 500, TypeError
+	~ — programmer-mistake entry: 500 + a native base class
+
+error FstErrValidation
+	~ FST_ERR_VALIDATION, template '%s' (the whole message is supplied by the
+	~ validator), 400 — the carrier of request validation failures; also
+	~ holds validation (raw ajv-style errors) and validationContext
+	~ ('body'|'params'|'querystring'|'headers') set at throw site
+
+error FstErrCtpBodyTooLarge
+	~ FST_ERR_CTP_BODY_TOO_LARGE, 413, RangeError — client-facing 4xx entry
+
+#error-catalog ~ subsystem families, each following the pattern above:
+	~ basic/options (OPTIONS_NOT_OBJ, QSP_NOT_FN, AJV_CUSTOM_OPTIONS_*,
+	~ ERROR_HANDLER_*), CTP_* (content-type parser), DEC_* (decorators:
+	~ ALREADY_PRESENT, MISSING_DEPENDENCY, AFTER_START, REFERENCE_TYPE,
+	~ UNDECLARED), HOOK_* (INVALID_TYPE, INVALID_HANDLER, NOT_SUPPORTED,
+	~ TIMEOUT), LOG_*, REP_* (reply misuse: ALREADY_SENT, INVALID_PAYLOAD,
+	~ SEND_INSIDE_ONERR), SCH_* (schemas), ROUTE_* (DUPLICATED_ROUTE,
+	~ METHOD_INVALID, BODY_WITHOUT_PARSER, OPTIONS_NOT_OBJ, HANDLER_NOT_FN),
+	~ PLUGIN_* (avvio translations), LISTEN_*, INSTANCE_ALREADY_STARTED,
+	~ BAD_URL, ASYNC_CONSTRAINT. Codes, templates and status codes are
+	~ normative — REF.error-tables. IDC beyond the pattern.
+
+ref error-tables
+	~ the exact (code, template, statusCode, base) tuples live in
+	~ lib/errors.js and are part of fastify's compatibility surface; an
+	~ implementation must copy them verbatim, not paraphrase the messages
+
+utility AvvioTranslation
+	~ boot errors surface with fastify codes, not avvio codes
+	hlpr mapAvvioError(err FstError) -> FstError
+		guarantees purity
+		~ AVVIO_ERRORS_MAP: AVV_ERR_CALLBACK_NOT_FN -> FST_ERR_PLUGIN_CALLBACK_NOT_FN,
+		~ AVV_ERR_PLUGIN_NOT_VALID -> FST_ERR_PLUGIN_NOT_VALID,
+		~ AVV_ERR_ROOT_PLG_BOOTED -> FST_ERR_ROOT_PLG_BOOTED,
+		~ AVV_ERR_PARENT_PLG_LOADED -> FST_ERR_PARENT_PLUGIN_BOOTED,
+		~ AVV_ERR_READY_TIMEOUT -> FST_ERR_PLUGIN_TIMEOUT,
+		~ AVV_ERR_PLUGIN_EXEC_TIMEOUT -> FST_ERR_PLUGIN_TIMEOUT;
+		~ unmapped codes pass through unchanged
+	hlpr appendStackTrace(original FstError, wrapper FstError) -> FstError
+		~ the wrapper (fastify-coded) error gets the ORIGINAL error's stack
+		~ appended and carries it as .cause — clients see the fastify code but
+		~ can still trace where boot actually failed

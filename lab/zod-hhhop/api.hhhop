@@ -1,0 +1,70 @@
+// ============================================================
+// zod v4 core — factory surface
+// Source of truth: lab/zod-src/packages/zod/src/v4/core/api.ts
+// ============================================================
+// api.ts is ~90 uniform factory functions: each takes the concrete schema
+// (or check) CLASS plus user params, normalizes the params, and constructs
+// the instance. The class-injection exists so classic/mini can bind their
+// own subclasses onto one shared factory body. The spec captures the
+// pattern once and the catalog as prose — transcribing ninety
+// two-line factories adds no contract.
+
+struct FactoryParams
+	~ the user-facing params object accepted by every factory: the schema
+	~ kind's own def fields (minus the internal ones: type, checks, check,
+	~ format, error-as-map) plus:
+	error ParsedValue?
+		~ a string (constant message) or an ErrorMap
+	message string?
+		~ deprecated zod-3 alias of error
+	~ a factory called with a bare string treats it as { error: string }
+
+utility ZodFactories
+	~ constructs schemas and checks from (Class, params) pairs; the public
+	~ z.string()/z.number()/… of classic and mini are thin bindings of these
+	~ with their concrete classes
+	uses: ZodSchema
+	uses: ZodCheck
+
+	// the pattern, shown on representatives:
+
+	op string(params FactoryParams?) -> ZodString
+		guarantees purity
+		~ def := { type: 'string' } + normalized params; coercing variant
+		~ (coercedString) adds coerce: true
+	op number(params FactoryParams?) -> ZodNumber
+		guarantees purity
+	op int(params FactoryParams?) -> ZodNumber
+		guarantees purity
+		~ NumberFormat with format 'safeint'; likewise float32/float64/
+		~ int32/uint32 (+ bigint twins int64/uint64)
+	op email(params FactoryParams?) -> ZodStringFormat
+		guarantees purity
+		~ one factory per format of SEE.format-catalog; uuid additionally has
+		~ versioned variants (uuidv4/v6/v7) pinning def.version
+	op minLength(minimum integer, params FactoryParams?) -> ZodCheck
+		guarantees purity
+		~ check factories mirror schema factories: CheckMinLength def with the
+		~ bound; likewise maxLength, length, gt/gte/lt/lte, multipleOf,
+		~ minSize/maxSize/size, regex, includes, startsWith, endsWith,
+		~ lowercase, uppercase, mime, overwrite (and its sugar: trim,
+		~ toLowerCase, toUpperCase, normalize)
+
+	hlpr normalizeParams(params FactoryParams | string?) -> ParsedValue
+		guarantees purity
+		~ bare string -> { error }, message alias folded into error, a string
+		~ error wrapped into a constant ErrorMap
+
+	#format-catalog ~ format factories: email, guid, uuid(+v4/v6/v7), url,
+		~ emoji, nanoid, cuid, cuid2, ulid, xid, ksuid, ipv4, ipv6, mac,
+		~ cidrv4, cidrv6, base64, base64url, e164, creditCard, jwt,
+		~ isoDateTime, isoDate, isoTime, isoDuration, stringFormat (custom
+		~ predicate); each binds its ZodStringFormat subclass and folds
+		~ format-specific params (jwt algorithm, isoDateTime precision/offset)
+		~ into the def
+
+	~ container/combinator/wrapper factories (array, object, union, xor,
+	~ optional, nullable, default, catch, transform, pipe, codec, custom,
+	~ refine, superRefine, …) follow the same (Class, def-from-args) shape;
+	~ their behavioral contracts live entirely in schemas.hhhop — the
+	~ factories only assemble defs. IDC beyond that.

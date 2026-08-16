@@ -1,0 +1,38 @@
+// Template: a class with a full contract. Replace names, delete what you don't need.
+
+type WidgetId string
+	nonEmpty
+
+param widgetId WidgetId
+
+error WidgetNotFound
+	~ raised when widgetId does not exist in the store
+
+class WidgetStore
+	~ Holds widgets and is the single source of truth for their lifecycle.
+
+	uses: none
+
+	state widgets Map<WidgetId, object>
+
+	invariants:
+		#UniqueIds no two widgets share an id
+
+	init(TBD)
+
+	op add(widget object) -> bool
+		requires:
+			~ widget has a valid id
+		guarantees:
+			~ if returns true, the widget is retrievable by its id
+		steps:
+			convert widget to TBD
+			~ store it
+		effects:
+			~ alters the widget collection
+
+	op get(widgetId) -> object on fail WidgetNotFound
+		guarantees purity
+
+	fn validate(widgetId) -> bool
+		guarantees purity

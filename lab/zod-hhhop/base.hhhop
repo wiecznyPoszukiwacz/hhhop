@@ -1,0 +1,218 @@
+// ============================================================
+// zod v4 core — the base schema model and the run pipeline
+// Source of truth: lab/zod-src/packages/zod/src/v4/core/{core,schemas,checks}.ts
+// ============================================================
+
+// ---- parse contexts and payload ----------------------------
+
+struct ParseContext
+	~ user-facing per-parse options
+	error ErrorMap?
+		~ per-parse error map; highest priority
+	reportInput bool = false
+		~ include the input field in final issues
+	jitless bool = false
+		~ skip eval-based fast paths (also settable globally via Config)
+
+enum ParseDirection string
+	forward
+	backward
+
+struct ParseContextInternal
+	~ ParseContext plus internal routing flags
+	error ErrorMap?
+	reportInput bool = false
+	jitless bool = false
+	async bool?
+		~ set by the entry points: false for parse/safeParse (a Promise inside
+		~ then throws ZodAsyncError), true for the async variants
+	direction ParseDirection?
+		~ 'backward' switches the pipeline into encode mode
+	skipChecks bool?
+		~ run only the bare type parse, no checks (canary pass)
+
+struct ParsePayload
+	~ the mutable unit of work flowing through parsing: current value plus
+	~ accumulated raw issues; passed by reference down the schema tree
+	value ParsedValue
+	issues RawIssue[]
+	aborted bool?
+		~ marks the whole payload aborted (codecs/pipes)
+	fallback bool?
+		~ marks value as a substitute an outer wrapper (Optional) may override;
+		~ set by Catch on substitution and by every Transform invocation
+
+type MaybeAsyncPayload IMPL
+	~ ParsePayload or a Promise of one: zod's parse core is sync-first and
+	~ escalates to async only when a schema/check actually returns a Promise.
+	~ hhhop's `deferred` is static all-or-nothing, so this runtime duality is
+	~ delegated — see the gray-areas registry candidate in lab/hhhop/TODO.md
+
+type CheckFn fn(ParsePayload) -> MaybeAsyncPayload
+	~ user-provided or built-in check body; reports by pushing raw issues
+
+// ---- global configuration ----------------------------------
+
+struct Config
+	customError ErrorMap?
+		~ overrides localeError, loses to schema- and parse-level maps
+	localeError ErrorMap?
+		~ localized map, lowest priority
+	jitless bool?
+
+utility ZodConfig
+	~ process-global configuration; one shared object regardless of how many
+	~ zod copies are loaded (attached to globalThis under a well-known key, so
+	~ CJS/ESM/duplicate bundles observe the same config) #GlobalSingleton
+
+	op config() -> view Config
+	op config(newConfig Config) -> view Config
+		effects: ~ shallow-merges newConfig into the global object; returns it
+
+// ---- checks ------------------------------------------------
+
+struct CheckDef
+	check string
+		~ discriminator name of the check kind ('less_than', 'min_length', …)
+	error ErrorMap?
+	abort bool = false
+		~ when this check fails, later checks do not run
+	when fn(ParsePayload) -> bool?
+		~ gating predicate; when present it fully replaces the default gate
+		~ ("skip if prior issues aborted the payload")
+
+class ZodCheck
+	~ A single validation/transformation unit attachable to any schema.
+	~ Concrete checks (LessThan, GreaterThan, MinLength, Regex, MultipleOf, …)
+	~ specialize def and provide the check body; the full catalog lives in
+	~ checks.hhhop (next increment).
+	uses: none
+
+	state def CheckDef
+	state onattach fn(ZodSchema) -> void[]
+		~ callbacks run when the check is attached to a schema at construction;
+		~ used to fold the check's constraint into the schema's bag metadata
+		~ (e.g. LessThan(inclusive) tightens bag.maximum) NT.onattach-array
+
+	fn check(&payload ParsePayload) -> MaybeAsyncPayload
+		~ inspects payload.value and pushes RawIssues on violation; a built-in
+		~ check sets continue := not def.abort on the issues it pushes
+		effects: ~ mutates payload.issues (never payload.value, except transform-kind checks)
+
+ref onattach-array
+	~ the field type is an array of callbacks; hhhop array-of-function-type
+	~ syntax (`fn(...) -> void[]`) is ambiguous — precedence of [] vs -> is
+	~ another entry for the gray-areas registry; intended: Array<fn(ZodSchema) -> void>
+
+// ---- the base schema ---------------------------------------
+
+struct SchemaDef
+	~ every schema's definition: its kind, optional error map, attached checks
+	type string
+		~ discriminator: 'string' | 'number' | 'object' | 'array' | 'union' |
+		~ 'optional' | 'pipe' | 'transform' | … (full catalog in schemas.hhhop)
+	error ErrorMap?
+	checks ZodCheck[]?
+
+class ZodSchema
+	~ The base of every schema type ($ZodType in the source). Holds the
+	~ definition and derived metadata; its run() is the parse pipeline:
+	~ bare type parse + attached checks, sync-first with async escalation.
+	~ Concrete schema types (next increment) provide parse() and extend the
+	~ metadata. NT.traits
+	uses: ZodCheck
+	uses: ZodConfig
+
+	readonly version string
+		~ the zod core version this schema was built by
+	state def SchemaDef
+	state bag Record<string, ParsedValue>
+		~ open metadata bag; checks fold constraints in via onattach
+	state optin string?
+		~ 'optional' when the schema's input side is optional inside objects
+	state optout string?
+		~ same for the output side
+	state values ParsedValue[]?
+		~ exhaustive set of literal values that pass (enum/literal/const;
+		~ propagated through wrappers); used by record key optionality
+	state propValues ParsedValue?
+		~ per-property literal discriminators; fast path of discriminated unions
+	state pattern ParsedValue?
+		~ a RegExp equivalent of this schema's validation, when one exists;
+		~ gates what templateLiteral accepts
+	state parent ZodSchema?
+		~ set only during certain clone operations
+
+	invariants:
+		#DefImmutable def is set at construction and never reassigned
+		~ instances from different copies of the zod library must satisfy each
+		~ other's instance checks (structural trait registry, not prototype
+		~ identity) SEE.Traits
+
+	init(def SchemaDef)
+		steps:
+			~ store def, initialize empty bag, stamp version
+			iterate over ~ attached checks (def.checks; plus self when the
+				~ schema is itself check-like) as check
+				~ run each of check.onattach callbacks with self
+			if ~ no checks -> ~ run() delegates straight to parse()
+			~ else run() wires the check pipeline (see run)
+
+	fn parse(&payload ParsePayload, ctx ParseContextInternal) -> MaybeAsyncPayload
+		~ the bare type check of the concrete schema kind — validates/coerces
+		~ payload.value, pushes RawIssues; NO attached checks; provided by
+		~ each schema type, never by the base
+
+	fn run(&payload ParsePayload, ctx ParseContextInternal) -> MaybeAsyncPayload
+		~ full pipeline: type parse plus attached checks
+		steps:
+			if ~ ctx.skipChecks -> return .parse(~ payload, ctx)
+			if ~ ctx.direction is backward
+				~ canary pass: parse a copy {value, issues: []} with skipChecks
+				if ~ canary aborted -> ~ mark payload aborted, return canary
+				~ then run checks FIRST, then parse — encode reverses the order
+				~ (checks validate the output-side value before untransforming)
+			else
+				call .parse(~ payload, ctx)
+				~ then run checks on the result
+			~ async escalation: any Promise from parse or a check with
+			~ ctx.async false -> throw ZodAsyncError; with async allowed, the
+			~ remaining pipeline chains on the Promise
+		throws: ZodAsyncError
+
+	fn runChecks(&payload ParsePayload, checks ZodCheck[], ctx ParseContextInternal?) -> MaybeAsyncPayload
+		~ #Aborted a payload is "aborted" when it holds an issue whose
+		~ continue is not true; aborted payloads stop plain checks
+		steps:
+			iterate over checks as check
+				if ~ check.def.when exists
+					if ~ payload explicitly aborted -> ~ skip this check
+					if ~ not when(payload) -> ~ skip this check
+				else
+					if ~ payload aborted so far -> ~ skip this check
+				call check.check(~ payload)
+				~ after the check settles (sync or awaited): if it pushed new
+				~ issues, recompute abortedness from them
+			~ all Promise-returning checks are chained in order; the payload
+			~ is returned after the last settles
+		throws: ZodAsyncError
+
+ref traits #Traits
+	~ the source has no class hierarchy: every schema/check is produced by a
+	~ $constructor factory that installs a _zod internals object, records the
+	~ set of trait names on the instance, and implements instanceof via
+	~ "does the instance carry this trait name" — which is what makes
+	~ instances from two bundled copies of zod mutually compatible, and lets
+	~ one object be both a schema and a check. This spec writes the model as
+	~ classes; the implementor must preserve the OBSERVABLE promises:
+	~ structural instance checks and dual schema/check objects. Mechanism: IMPL
+
+// ---- Standard Schema surface -------------------------------
+
+component StandardSchema
+	~ every schema exposes the Standard Schema v1 interop surface
+	~ (spec.standardschema.dev): vendor 'zod', version 1, and validate(value)
+	~ returning {value} on success or {issues} on failure — implemented over
+	~ safeParse, escalating to safeParseAsync when the schema is async; the
+	~ surface is materialized lazily on first access
+	uses: ZodSchema

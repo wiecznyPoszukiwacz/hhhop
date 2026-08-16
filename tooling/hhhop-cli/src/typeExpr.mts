@@ -145,20 +145,30 @@ export class TypeExpressionParser {
 	}
 
 	/**
-	 * Parses trailing `[]` array suffixes.
+	 * Parses trailing `[]` array and `?` optional suffixes, interleaved (spec §5.8:
+	 * `Item?[]` is an array of optional items, `Item[]?` an optional array).
 	 * @param text Type text.
-	 * @returns An array node wrapping the primary, or the primary itself.
+	 * @returns The wrapped primary, or the primary itself.
 	 */
 	public parsePostfix(text: string): TypeNode {
 		let inner = text.trim();
-		let wraps = 0;
-		while (inner.endsWith('[]')) {
-			inner = inner.slice(0, -2).trimEnd();
-			wraps += 1;
+		const wraps: ('array' | 'optional')[] = [];
+		for (;;) {
+			if (inner.endsWith('[]')) {
+				inner = inner.slice(0, -2).trimEnd();
+				wraps.push('array');
+			} else if (inner.endsWith('?')) {
+				inner = inner.slice(0, -1).trimEnd();
+				wraps.push('optional');
+			} else {
+				break;
+			}
 		}
 		let node = this.parsePrimary(inner);
-		for (let count = 0; count < wraps; count += 1) {
-			node = { kind: 'array', text: `${node.text}[]`, args: [], element: node, deferred: false };
+		for (const wrap of wraps.reverse()) {
+			node = wrap === 'array'
+				? { kind: 'array', text: `${node.text}[]`, args: [], element: node, deferred: false }
+				: { kind: 'optional', text: `${node.text}?`, args: [], element: node, deferred: false };
 		}
 		return node;
 	}
@@ -206,7 +216,8 @@ export class TypeExpressionParser {
 		const close = findClosing(text, open);
 		if (close < 0) throw new MalformedType('unbalanced function parameters');
 		const paramsText = text.slice(open + 1, close);
-		const args = splitTopLevel(paramsText, ',').map(part => {
+		const args = splitTopLevel(paramsText, ',').map(rawPart => {
+			const part = rawPart.startsWith('&') ? rawPart.slice(1).trim() : rawPart;
 			const tokens = part.split(/\s+/);
 			const first = tokens[0] ?? '';
 			const isBareName = tokens.length > 1 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(first);
@@ -216,7 +227,14 @@ export class TypeExpressionParser {
 		const node: TypeNode = { kind: 'function', text: text.trim(), args, deferred: false };
 		if (rest.length > 0) {
 			if (!rest.startsWith('->')) throw new MalformedType('expected `->` after function parameters');
-			node.returns = this.parseUnion(rest.slice(2));
+			let returnText = rest.slice(2).trim();
+			let returnDeferred = false;
+			if (/^deferred(\s|$)/.test(returnText)) {
+				returnDeferred = true;
+				returnText = returnText.slice('deferred'.length).trim();
+			}
+			node.returns = this.parseUnion(returnText);
+			node.returns.deferred = returnDeferred;
 		}
 		return node;
 	}

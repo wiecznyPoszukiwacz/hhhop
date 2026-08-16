@@ -38,7 +38,7 @@ export const nameCollisions: LintRule = {
 					properties.set(name, member);
 					continue;
 				}
-				if (kind === 'op' || kind === 'fn' || kind === 'when') {
+				if (kind === 'op' || kind === 'fn' || kind === 'hlpr' || kind === 'when') {
 					if (properties.has(name)) {
 						context.report({ severity: 'error', code: 'memberNamedLikeProperty', message: `\`${kind} ${name}\` shares its name with a property in ${label}.`, span: member.header.span });
 					}
@@ -56,16 +56,12 @@ export const nameCollisions: LintRule = {
 					}
 					continue;
 				}
-				if (kinds.has('op')) {
-					for (const member of list.slice(1)) {
-						context.report({ severity: 'error', code: 'opOverloaded', message: `\`op ${name}\` is overloaded in ${label}; only fn may be overloaded (§11.4).`, span: member.header.span });
-					}
-					continue;
-				}
+				// §11.3: op, fn and hlpr may all be overloaded; the headers must be grouped.
 				const positions = list.map(member => declaration.members.indexOf(member));
 				const contiguous = positions.every((position, offset) => offset === 0 || position === (positions[offset - 1] as number) + 1);
 				if (!contiguous) {
-					context.report({ severity: 'error', code: 'overloadsNotGrouped', message: `Overloads of \`fn ${name}\` in ${label} must be grouped one directly after another (§11.4).`, span: (list[1] as Member).header.span });
+					const kind = (list[0] as Member).header.kind;
+					context.report({ severity: 'error', code: 'overloadsNotGrouped', message: `Overloads of \`${kind} ${name}\` in ${label} must be grouped one directly after another (§11.3).`, span: (list[1] as Member).header.span });
 				}
 			}
 			const memberNames = new Set([...properties.keys(), ...methods.keys()]);
@@ -137,8 +133,8 @@ export const overrideHeaders: LintRule = {
 			if (ancestors.length === 0) continue;
 			for (const member of declaration.members) {
 				const { kind, name, params, returnType, isOverride } = member.header;
-				if ((kind !== 'op' && kind !== 'fn') || name === undefined || isOverride) continue;
-				const parentHas = ancestors.some(ancestor => ancestor.members.some(item => (item.header.kind === 'op' || item.header.kind === 'fn') && item.header.name === name));
+				if ((kind !== 'op' && kind !== 'fn' && kind !== 'hlpr') || name === undefined || isOverride) continue;
+				const parentHas = ancestors.some(ancestor => ancestor.members.some(item => (item.header.kind === 'op' || item.header.kind === 'fn' || item.header.kind === 'hlpr') && item.header.name === name));
 				if (parentHas && (params.length > 0 || returnType !== undefined)) {
 					context.report({ severity: 'error', code: 'overrideRepeatsHeader', message: `\`${kind} ${name}\` overrides a parent method; the override header must omit parameters and return type: write \`${kind} ${name}\` (§15.2).`, span: member.header.span });
 				}

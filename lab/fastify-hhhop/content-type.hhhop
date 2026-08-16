@@ -1,0 +1,72 @@
+// ============================================================
+// fastify core — content-type parsing (request bodies)
+// Source of truth: lab/fastify-src/lib/content-type-parser.js,
+//                  lib/content-type.js
+// ============================================================
+
+struct MediaType
+	~ a parsed content-type header (lib/content-type.js): mediaType
+	~ (lowercased type/subtype), parameters (case-insensitive map, charset
+	~ et al.), isValid/isEmpty; parsing is RFC 9110-shaped — IMPL, with one
+	~ hard rule: an unparseable header must yield isValid false, never throw
+	type string
+	subtype string
+	parameters ParsedValue
+
+type ParserFn fn(ParsedValue, ParsedValue) -> deferred ParsedValue
+	~ (request, payload, done?) — payload is the raw stream, or the
+	~ pre-collected string/Buffer when the parser was registered with
+	~ parseAs; dual callback/promise convention as everywhere
+
+class ContentTypeParsing
+	~ per-encapsulation-context parser registry; starts with application/json
+	~ and text/plain built-ins. Children copy the parent's registry at
+	~ register() time (copy-on-write, like hooks).
+	uses: none
+
+	op add(contentType ParsedValue, opts ParsedValue?, parser ParserFn) -> self
+		~ contentType: exact string, RegExp, '*' (catch-all), or a list;
+		~ opts.parseAs 'string'|'buffer' pre-collects the body before calling
+		~ the parser; opts.bodyLimit overrides the instance limit.
+		~ Redefining the two built-ins is allowed; any other duplicate ->
+		~ FST_ERR_CTP_ALREADY_PRESENT. Illegal once started
+		~ (FST_ERR_CTP_INSTANCE_ALREADY_STARTED); a RegExp not anchored with
+		~ '^' nor containing ';?' draws a security warning (media-type
+		~ confusion). remove/removeAll mirror it; removing built-ins included.
+	op hasParser(contentType ParsedValue) -> bool
+		guarantees purity
+
+	hlpr resolve(contentType MediaType) -> ParserFn?
+		~ lookup order: exact normalized string match, then bare mediaType
+		~ match (parameters ignored), then RegExp list NEWEST FIRST, then the
+		~ catch-all; resolution is cached (bounded FIFO cache — IMPL); a
+		~ RegExp with global/sticky flags must have lastIndex reset before
+		~ each test #NewestWins
+
+	fn run(contentType string, request ParsedValue, reply ParsedValue) -> void
+		steps:
+			~ parser := resolve(...)
+			if ~ no parser
+				if ~ request.is404 -> ~ skip parsing, continue the pipeline
+					~ (the 404 handler shouldn't require a parser)
+				else -> ~ 415 FST_ERR_CTP_INVALID_MEDIA_TYPE
+			if ~ parser has parseAs
+				~ collect the payload stream first: reject upfront when
+				~ content-length exceeds the effective bodyLimit (route limit
+				~ else parser limit), abort mid-stream when received bytes do
+				~ (413 FST_ERR_CTP_BODY_TOO_LARGE — also when a preParsing
+				~ replacement stream reports a larger receivedEncodedLength:
+				~ zip-bomb guard); a finished stream whose byte count differs
+				~ from content-length -> 400 FST_ERR_CTP_INVALID_CONTENT_LENGTH
+			~ run the parser (callback or promise); on error: force status
+			~ >= 400 (default 400), set Connection: close, send; on success:
+			~ request.body := result, pipeline continues
+
+	hlpr defaultJsonParser(body string) -> ParsedValue
+		~ empty body -> FST_ERR_CTP_EMPTY_JSON_BODY; malformed ->
+		~ FST_ERR_CTP_INVALID_JSON_BODY; parsing is prototype-poisoning-aware
+		~ (secure-json-parse): '__proto__'/'constructor' keys handled per the
+		~ onProtoPoisoning/onConstructorPoisoning options ('error' default,
+		~ 'remove', 'ignore')
+	hlpr defaultTextParser(body string) -> string
+		~ identity

@@ -124,7 +124,7 @@ describe('Linter', () => {
 					guarantees purity
 				fn over(itemId) -> void
 					guarantees purity
-		`), ['duplicateMember', 'memberNamedLikeProperty', 'parameterNamedLikeMember', 'opOverloaded', 'overloadsNotGrouped']);
+		`), ['duplicateMember', 'memberNamedLikeProperty', 'parameterNamedLikeMember', 'overloadsNotGrouped']);
 	});
 
 	it('set on readonly, init + constructor, empty constructor/destructor', () => {
@@ -344,5 +344,18 @@ describe('Linter', () => {
 					effects:
 						~ x
 		`), ['listenerWithoutListens']);
+	});
+
+	it('reports an undeclared error in on fail', () => {
+		assert.deepEqual(check(`
+			class Store
+				uses: none
+				op get(id string) -> object on fail Missing
+					guarantees purity
+			class Ok
+				uses: none
+				op fetch(id string) -> object on fail WriteError
+					guarantees purity
+		`), ['undeclaredError']);
 	});
 });

@@ -1,0 +1,679 @@
+// ============================================================
+// commander.js — Command: the core model and the argv parser
+// Source of truth: lab/commander-src/lib/command.js
+// ============================================================
+
+// ---- types -------------------------------------------------
+
+enum OptionValueSource string
+	~ where an option value came from; global (ancestor) lookups let the later
+	~ writer win
+	default
+	config
+	env
+	cli
+	implied
+
+enum HookEvent string
+	preSubcommand
+	preAction
+	postAction
+
+enum ParseFrom string
+	~ convention for locating user args inside argv
+	node
+	electron
+	user
+	eval
+
+struct ParseOptionsResult
+	operands string[]
+		~ command-arguments, in order; options and their values removed
+	unknown string[]
+		~ first unknown option and everything after it, kept for reprocessing
+		~ by subcommands
+
+struct ParseOptions
+	from ParseFrom?
+
+struct CommandOpts
+	isDefault bool = false
+	hidden bool = false
+		~ 'noHelp' is the deprecated old name for hidden
+	executableFile string?
+
+type ActionHandler fn() -> void
+	~ user callback; receives the processed command-arguments in declaration
+	~ order, then the options object, then the Command itself; may be async —
+	~ then the parse must go through parseAsync NT.async-actions
+
+type HookListener fn() -> void
+	~ receives (thisCommand, actionCommand) for action hooks or
+	~ (thisCommand, subcommand) for preSubcommand; may be async
+
+type OutputConfiguration IMPL
+	~ bag of functions overriding where and how output is written: writeOut,
+	~ writeErr, outputError, getOutHelpWidth, getErrHelpWidth, getOutHasColors,
+	~ getErrHasColors, stripColor; defaults target stdout/stderr and TTY width
+
+param argv string[]
+param operands string[]
+param unknown string[]
+param attributeName AttributeName
+
+ref async-actions
+	~ commander supports async action handlers and hooks by chaining: once any
+	~ handler returns a thenable, every subsequent step of the dispatch chains
+	~ on it (`_chainOrCall`); with only sync handlers everything runs
+	~ synchronously. `parse` must not be used with async handlers — use
+	~ `parseAsync`. The spec keeps ops in their sync form and delegates the
+	~ promise-chaining mechanics: IMPL.
+
+// ---- internal messaging ------------------------------------
+// Command inherits Node's EventEmitter; option handling is wired through
+// per-instance events keyed by option name ('option:pepper'). hhhop buses
+// are corpus-level infrastructure, so this is a deliberately loose mapping:
+// one logical channel, events carrying the option identity in the payload.
+
+bus SelfEmitter
+	~ the Command instance's own EventEmitter (inherited); strictly per-instance
+
+channel commandEvents void over SelfEmitter
+
+event OptionSeen string? via commandEvents
+	~ option received from the command line; payload is the raw value —
+	~ null for an optional option used without a value, absent for boolean
+	~ and negated options; the source keys the event by option name
+event OptionEnvSeen string? via commandEvents
+	~ like OptionSeen, but the value comes from the option's env variable
+event LegacyCommandMatched void via commandEvents
+	~ 'command:<name>' / 'command:*' legacy notifications to the parent
+event HelpTextRequested void via commandEvents
+	~ beforeAllHelp / beforeHelp / afterHelp / afterAllHelp, used by addHelpText
+
+// ---- Command -----------------------------------------------
+
+class Command
+	~ A command: a named node in the program's command tree, carrying its
+	~ options, positional arguments, subcommands and action handler.
+	~ Parsing argv walks the tree, fills option values and either invokes an
+	~ action handler or dispatches to a subcommand. The root instance is
+	~ conventionally called `program`.
+	uses: Option
+	uses: Argument
+	uses: Help
+	uses: DualOptions
+	uses: SuggestSimilar
+	listens: commandEvents
+
+	// -- structure
+	prop commands Command[]
+		~ registered subcommands
+	prop options Option[]
+	prop parent Command?
+	prop registeredArguments Argument[]
+		~ declared positional arguments; deprecated alias _args
+	prop args string[]
+		~ after parse: cli args with options removed (operands + unknown)
+	prop rawArgs string[]
+		~ after parse: the argv exactly as received
+	prop processedArgs OptionValue[]
+		~ after parse: like args but validated, custom-parsed and with variadic
+		~ collected — what the action handler receives
+	state name string
+		~ '' until set via init, name(), or deduced from the script filename
+	state aliases string[]
+	state description string
+	state summary string
+	state hidden bool
+	state scriptPath string?
+	state optionValues Record<AttributeName, OptionValue>
+	state optionValueSources Record<AttributeName, OptionValueSource>
+	state storeOptionsAsProperties bool
+		~ legacy mode: option values live as properties on the Command itself;
+		~ excludes calling parse a second time
+	state actionHandler ActionHandler?
+	state executableHandler bool
+		~ this subcommand is implemented as a standalone executable
+	state executableFile string?
+	state executableDir string?
+	state defaultCommandName string?
+	state exitCallback fn(CommanderError) -> void?
+	state lifeCycleHooks Record<HookEvent, HookListener[]>
+	state allowUnknownOption bool
+	state allowExcessArguments bool
+	state combineFlagAndOptionalValue bool
+		~ default true: '-f80' reads as '--flag=80'; false: '-fb' reads as '-f -b'
+	state enablePositionalOptions bool
+	state passThroughOptions bool
+	state showHelpAfterError bool | string
+	state showSuggestionAfterError bool
+	state outputConfiguration OutputConfiguration
+	state helpOption Option?
+		~ lazy-created '-h, --help'; null when disabled via helpOption(false)
+	state helpCommand Command?
+		~ lazy-created 'help [command]'; added implicitly when the command has
+		~ subcommands, no action handler and no explicit 'help'
+	state helpConfiguration IMPL
+	state helpGroupHeading string?
+	state defaultCommandGroup string?
+	state defaultOptionGroup string?
+	state savedState IMPL
+		~ snapshot of name and option values taken before the first parse so
+		~ subsequent parse calls start clean
+	state version string?
+	state versionOptionName AttributeName?
+
+	invariants:
+		#TreeShape parent/commands form a tree: every element of commands has
+			~ this command as parent; no cycles
+		#VariadicLast only the last registered argument may be variadic
+		#UniqueFlags no two options of one command share a short or long flag
+		#UniqueNames no two subcommands of one command share a name or alias
+
+	init(name string?)
+		~ all collections empty, all toggles at the defaults named above,
+		~ output configuration at its stdout/stderr defaults
+
+	// ==================================================================
+	// building the tree
+	// ==================================================================
+
+	op command(nameAndArgs string, actionOptsOrExecDesc string | CommandOpts?, execOpts CommandOpts?) -> Command
+		throws: SetupError
+		effects: ~ creates, configures and registers a new subcommand
+		steps:
+			~ split nameAndArgs on first space into name and argument syntax
+			call .createCommand(~ name)
+			if ~ a description string was given (executable form)
+				~ set it and mark the subcommand executableHandler
+			~ apply opts: isDefault -> defaultCommandName, hidden, executableFile
+			if ~ argument syntax present -> ~ subcommand.arguments(it)
+			call .registerCommand(~ the subcommand)
+			~ subcommand.parent := self; subcommand inherits parent settings
+			~   (output configuration, help option/command/configuration, exit
+			~   callback, storeOptionsAsProperties, combineFlagAndOptionalValue,
+			~   allowExcessArguments, enablePositionalOptions,
+			~   showHelpAfterError, showSuggestionAfterError)
+			if ~ executable form -> return ~ self (for chaining)
+			return ~ the new subcommand
+
+	op createCommand(name string?) -> Command
+		~ factory for an unattached command; override point for subclassing
+		guarantees purity
+
+	op addCommand(cmd Command, opts CommandOpts?) -> self
+		throws: SetupError
+		effects: ~ registers a prepared subcommand (no settings inheritance)
+		steps:
+			if ~ cmd has no name -> throw SetupError
+			~ apply opts (isDefault, hidden), register, set parent
+			~ verify passThroughOptions consistency with parent SEE.PassThroughRule
+
+	op argument(name ArgumentSyntax, description string?, parseArg ParseArgFn | OptionValue?, defaultValue OptionValue?) -> self
+		throws: SetupError
+		effects: ~ creates an Argument and registers it
+		~ third parameter doubles as parser (function) or default value (anything else)
+
+	op arguments(names string) -> self
+		throws: SetupError
+		effects: ~ registers several arguments at once, split on spaces, no descriptions
+		example:
+			~ program.arguments('<cmd> [env]')
+
+	op addArgument(argument Argument) -> self
+		throws: SetupError
+		steps:
+			if ~ the previously registered argument is variadic -> throw SetupError
+			if ~ argument is required, has a default and no parser -> throw SetupError
+				~ (a default for a required argument would never be used)
+			~ append to registeredArguments
+
+	op option(flags, description string?, parseArg ParseArgFn | OptionValue?, defaultValue OptionValue?) -> self
+		throws: SetupError
+		effects: ~ creates an Option and registers it via addOption
+		~ third parameter doubles as parser (function; a RegExp is a deprecated
+		~ shorthand for a matching parser) or default value (anything else);
+		~ passing an Option object here is a SetupError — use addOption
+
+	op requiredOption(flags, description string?, parseArg ParseArgFn | OptionValue?, defaultValue OptionValue?) -> self
+		throws: SetupError
+		~ same as option(), plus makeOptionMandatory(true)
+
+	op createOption(flags, description string?) -> Option
+		~ factory; override point
+		guarantees purity
+
+	op addOption(option Option) -> self
+		throws: SetupError
+		effects: ~ registers the option and wires its value handling
+		steps:
+			~ reject a flag conflict with an already registered option (SetupError)
+			if ~ option has a defaultValue -> call .setOptionValueWithSource(~ name, default, 'default')
+			~ subscribe handleOptionValue for the option's OptionSeen events
+			if ~ option has an envVar -> ~ subscribe likewise for OptionEnvSeen
+
+	fn handleOptionValue(option Option, raw string?, source OptionValueSource) -> void
+		~ single write-path for a value arriving from cli or env
+		steps:
+			if ~ raw is missing (boolean/negated) or null (optional without value)
+				if ~ option has a presetArg -> ~ use it as the raw value
+			if ~ raw value present and option has parseArg
+				~ value := parseArg(raw, current value); an InvalidArgumentError
+				~ from the parser is rewrapped with context and reported via .error()
+			else
+				if ~ raw value present and option is variadic
+					~ value := option.collectValue(raw, current value)
+			if ~ still no value
+				if ~ option.negate -> ~ value := false
+				else
+					if ~ option is boolean or optional -> ~ value := true
+					else
+						~ value := '' (degenerate, parser failed or was mocked)
+			call .setOptionValueWithSource(~ option.attributeName(), value, source)
+
+	// ==================================================================
+	// configuration toggles (fluent; each sets the state named in effects)
+	// ==================================================================
+
+	op combineFlagAndOptionalValue(combine bool = true) -> self
+		effects: ~ sets combineFlagAndOptionalValue
+	op allowUnknownOption(allowUnknown bool = true) -> self
+		effects: ~ sets allowUnknownOption
+	op allowExcessArguments(allowExcess bool = true) -> self
+		effects: ~ sets allowExcessArguments
+	op enablePositionalOptions(positional bool = true) -> self
+		effects: ~ sets enablePositionalOptions
+	op passThroughOptions(passThrough bool = true) -> self
+		throws: SetupError
+		effects: ~ sets passThroughOptions
+		~ #PassThroughRule a subcommand with passThroughOptions requires
+		~ enablePositionalOptions on its parent chain — else SetupError
+	op storeOptionsAsProperties(storeAsProperties bool = true) -> self
+		throws: SetupError
+		effects: ~ sets storeOptionsAsProperties
+		requires:
+			~ must be called before any option is added or any value set (else SetupError)
+	op showHelpAfterError(displayHelp bool | string = true) -> self
+		effects: ~ sets showHelpAfterError (string = custom message instead of full help)
+	op showSuggestionAfterError(displaySuggestion bool = true) -> self
+		effects: ~ sets showSuggestionAfterError
+	op configureOutput() -> OutputConfiguration
+	op configureOutput(configuration OutputConfiguration) -> self
+		effects: ~ merges configuration over the current one
+	op configureHelp() -> IMPL
+	op configureHelp(configuration IMPL) -> self
+		effects: ~ stores overrides applied onto createHelp() results
+	op exitOverride(fn fn(CommanderError) -> void?) -> self
+		effects:
+			~ replaces process.exit with the callback; without argument installs
+			~ a default that throws the CommanderError (except the async
+			~ executeSubCommandAsync close notification)
+	op hook(event HookEvent, listener HookListener) -> self
+		throws: SetupError
+		effects: ~ appends listener to lifeCycleHooks[event]; unknown event name is SetupError
+	op action(fn ActionHandler) -> self
+		effects: ~ stores the action handler (wrapped to append options and command to the args)
+
+	// -- getter/setter pairs, overloaded by arity (§11.3): the bare call
+	// reads the stored value, the argumented one sets it and chains
+
+	op version() -> string?
+	op version(str string, flags Flags?, description string?) -> self
+		throws: SetupError
+		effects:
+			~ registers a '-V, --version' option (flags/description
+			~ customisable) whose use prints str and exits via
+			~ VersionDisplayedExit (exit code 0)
+	op description() -> string
+	op description(str string, argsDescription IMPL) -> self
+	op summary() -> string
+	op summary(str string) -> self
+	op alias() -> string?
+		~ returns the first alias
+	op alias(alias string) -> self
+		throws: SetupError
+		steps:
+			~ targets the last added executable subcommand if that is the
+			~   most recent registration, else self
+			if ~ alias equals the command's own name -> throw SetupError
+			if ~ alias collides with a sibling command's name or alias -> throw SetupError
+	op aliases() -> string[]
+	op aliases(aliases string[]) -> self
+	op usage() -> string
+		~ without a stored usage synthesizes '[options] [command] <args...>'
+		~ from what the command declares
+	op usage(str string) -> self
+	op name() -> string
+	op name(str string) -> self
+	op nameFromFilename(filename string) -> self
+		~ sets name from the basename without extension
+	op executableDir() -> string?
+	op executableDir(path string) -> self
+	op helpGroup() -> string
+	op helpGroup(heading string) -> self
+	op commandsGroup() -> string
+	op commandsGroup(heading string) -> self
+		~ default help group for subsequently added subcommands
+	op optionsGroup() -> string
+	op optionsGroup(heading string) -> self
+		~ default help group for subsequently added options
+
+	// ==================================================================
+	// parsing
+	// ==================================================================
+
+	op parse(argv string[]?, parseOptions ParseOptions?) -> self
+		effects: ~ full parse of argv; may invoke actions, write output, exit the process
+		steps:
+			call .prepareForParse()
+			call .prepareUserArgs(argv, parseOptions)
+			call .parseCommand([], ~ user args)
+
+	op parseAsync(argv string[]?, parseOptions ParseOptions?) -> deferred self
+		effects: ~ as parse, but awaits async hooks and action handlers
+		~ REF.async-actions
+
+	fn prepareForParse() -> void
+		steps:
+			if ~ first parse
+				~ lone negated option default: a '--no-foo' with no default, no
+				~ value yet and no matching '--foo' option gets value true with
+				~ source 'default'
+				call .saveStateBeforeParse()
+			else
+				call .restoreStateBeforeParse()
+
+	op saveStateBeforeParse() -> void
+		effects: ~ snapshots name and (shallow copies of) option values and sources
+		~ available for subclasses to extend with custom state
+	op restoreStateBeforeParse() -> void
+		throws: SetupError
+		effects: ~ restores the snapshot; clears scriptPath, rawArgs, args, processedArgs
+		~ a second parse with storeOptionsAsProperties is a SetupError
+
+	fn prepareUserArgs(argv string[]?, parseOptions ParseOptions?) -> string[]
+		throws: SetupError
+		effects: ~ sets rawArgs, scriptPath, and deduces the program name
+		steps:
+			if ~ argv given but not an array -> throw SetupError
+			if ~ no argv and no explicit from
+				~ auto-detect: electron (process.versions.electron), or 'eval'
+				~ when node ran with -e/--eval/-p/--print
+			if ~ no argv -> ~ argv := process.argv
+			~ slice off the leading non-user args per ParseFrom convention:
+			~   node: argv[1] is the script (recorded as scriptPath), user args from 2
+			~   electron: depends on process.defaultApp (packaged or not)
+			~   user: everything is user args
+			~   eval: user args from 1
+			if ~ name unset and scriptPath known -> call .nameFromFilename(~ scriptPath)
+			if ~ name still unset -> ~ name := 'program'
+
+	fn parseCommand(operands, unknown) -> void
+		~ the dispatch heart: parse own options, then decide what this level does
+		steps:
+			call .parseOptions(unknown)
+			call .parseOptionsEnv() ~ after cli so parseArg is not called on both
+			call .parseOptionsImplied()
+			~ operands := operands ++ parsed operands; unknown := parsed unknown
+			~ args := operands ++ unknown
+			if ~ first operand names a known subcommand
+				return .dispatchSubcommand(~ it, remaining operands, unknown)
+			if ~ first operand names the help command
+				~ dispatch help for the operand after it and stop
+			if defaultCommandName
+				call .outputHelpIfRequested(unknown)
+				return .dispatchSubcommand(defaultCommandName, operands, unknown)
+			if ~ has subcommands, no args at all, no action handler and no default
+				call .help(~ as error) ~ user probably needs help; exits
+			call .outputHelpIfRequested(unknown)
+			call .checkForMissingMandatoryOptions()
+			call .checkForConflictingOptions()
+			if actionHandler
+				~ reject first unknown option if any; process arguments
+				~ run preAction hooks (ancestors first), the action handler,
+				~ notify parent (legacy LegacyCommandMatched), then postAction
+				~ hooks in reverse order — chaining on promises where returned
+			else
+				~ legacy listener paths ('command:<name>' on parent, 'command:*'),
+				~ unknownCommand for unmatched operands with subcommands present,
+				~ otherwise: unknown-option check + process arguments and fall
+				~ through for the caller to inspect this command after parse
+		~ full branch order is normative — it decides which error the user sees
+		~ first (e.g. unknown command beats unknown option) NT.dispatch-order
+
+	op parseOptions(args string[]) -> ParseOptionsResult
+		~ splits args into operands and unknown, consuming known options and
+		~ recording their values; public but mostly internal
+		effects: ~ stores option values (via handleOptionValue); does not reset state
+		steps:
+			iterate over args as arg
+				if ```arg === '--'``` ~ literal marker: everything after goes to the
+					~ current destination verbatim ('--' itself is kept only in unknown)
+				if ~ an option declared variadic is active and arg is not an option
+					~ (or is a negative number) -> ~ feed arg to that option; continue
+				if ~ arg matches a known option (exact short or long flag)
+					if ~ option requires a value -> ~ consume the next arg as value;
+						~ a missing next arg reports OptionMissingArgumentError
+					else
+						if ~ option takes an optional value -> ~ consume the next arg
+							~ unless it looks like an option (negative numbers do not count)
+						else
+							~ boolean flag, no value
+					~ a variadic option stays active for subsequent args
+				if ~ arg is '-xYZ' (combined short): known '-x' taking a value eats
+					~ 'YZ' as the value (for optional values only when
+					~ combineFlagAndOptionalValue); a boolean '-x' is applied and
+					~ '-YZ' re-enters processing
+				if ~ arg is '--foo=bar' with known '--foo' taking a value -> ~ value := 'bar'
+				~ otherwise: an option-looking arg flips the destination to
+				~ unknown (negative numbers in a leaf command exempt); with
+				~ positional options on, a first-position subcommand name stops
+				~ option processing here; with passThroughOptions, the first
+				~ command-argument stops it; else arg joins the current destination
+		example:
+			~ '--known kkk op'        -> operands [op], unknown []
+			~ 'op --known kkk'        -> operands [op], unknown []
+			~ 'sub --unknown uuu op'  -> operands [sub], unknown [--unknown uuu op]
+			~ 'sub -- --unknown uuu op' -> operands [sub --unknown uuu op], unknown []
+
+	fn parseOptionsEnv() -> void
+		steps:
+			iterate over options as option
+				if ~ option has envVar and it is present in process.env
+					if ~ current value undefined or its source is default/config/env
+						~ deliver the env value via OptionEnvSeen (value-taking
+						~ options get the env string; booleans just the presence)
+
+	fn parseOptionsImplied() -> void
+		steps:
+			use DualOptions ~ to tell which side of a dual pair produced a value
+			iterate over options as option
+				if ~ option has implied values, its own value was customised
+					~ (not default/implied), and the value came from this option
+					iterate over ~ implied entries as entry
+						if ~ target option has no customised value
+							call .setOptionValueWithSource(~ target, entry value, 'implied')
+
+	when OptionSeen(value)
+		steps:
+			call .handleOptionValue(~ the option keyed by the event, value, ~ 'cli')
+	when OptionEnvSeen(value)
+		steps:
+			call .handleOptionValue(~ the option keyed by the event, value, ~ 'env')
+
+	// -- post-parse checks
+
+	fn checkNumberOfArguments() -> void
+		steps:
+			iterate over registeredArguments as arg
+				if ~ arg required and no corresponding entry in args
+					~ report MissingArgumentError via .error()
+			if ~ more args than declared, last declared not variadic, and excess
+				~ not allowed -> ~ report ExcessArgumentsError via .error()
+
+	fn processArguments() -> void
+		effects: ~ fills processedArgs from args and registeredArguments
+		steps:
+			call .checkNumberOfArguments()
+			iterate over registeredArguments as declaredArg
+				~ start from the declared default
+				if ~ declaredArg is variadic -> ~ collect all remaining args (empty
+					~ array when none and no default), running parseArg over each
+					~ with the accumulated value
+				else
+					if ~ a cli arg exists at this position -> ~ take it, run parseArg
+						~ against the declared default as previous
+				~ an InvalidArgumentError from parseArg is rewrapped with the
+				~ argument name and reported via .error()
+
+	fn checkForMissingMandatoryOptions() -> void
+		~ walks self and ancestors; a mandatory option with undefined value
+		~ reports MissingMandatoryOptionError via .error()
+
+	fn checkForConflictingOptions() -> void
+		~ walks self and ancestors; among options with non-default values, a
+		~ declared conflict pair reports ConflictingOptionError via .error(),
+		~ naming the flag or env variable each value actually came from
+		~ (dual-pair aware)
+
+	// -- subcommand dispatch
+
+	fn dispatchSubcommand(commandName string, operands, unknown) -> void
+		steps:
+			if ~ no such subcommand -> call .help(~ as error)
+			~ run preSubcommand hooks of this command
+			if ~ subcommand is an executable -> call .executeSubCommand(~ it, operands ++ unknown)
+			else
+				~ subcommand.parseCommand(operands, unknown) after preparing it
+
+	fn executeSubCommand(subcommand Command, args string[]) -> void
+		effects: ~ spawns '<program>-<subcommand>' as a child process, inheriting stdio
+		~ resolution: explicit executableFile, or '<name>-<subname>'; searched
+		~ relative to executableDir / the script directory (following the
+		~ script symlink), trying source extensions (.js .ts .tsx .mjs .cjs);
+		~ script-like files launch via the node executable with inspector ports
+		~ shifted to avoid clashes; missing or non-executable files produce
+		~ descriptive SetupError-style failures
+		~ termination: parent forwards common signals to the child; on child
+		~ close the parent exits with the child's code (or hands
+		~ CommanderError 'commander.executeSubCommandAsync' to exitCallback)
+		~ details of spawn mechanics: IMPL
+
+	// -- option value store
+
+	op getOptionValue(key AttributeName) -> OptionValue?
+	op setOptionValue(key AttributeName, value) -> self
+	op setOptionValueWithSource(key AttributeName, value, source OptionValueSource?) -> self
+		effects: ~ writes optionValues[key] (or the command property in legacy mode)
+			~ and optionValueSources[key]
+	op getOptionValueSource(key AttributeName) -> OptionValueSource?
+	op getOptionValueSourceWithGlobals(key AttributeName) -> OptionValueSource?
+		~ ancestors scanned root-first; the most local defined source wins
+	op opts() -> view Record<AttributeName, OptionValue>
+		~ local option values; in legacy property mode builds a fresh object
+	op optsWithGlobals() -> Record<AttributeName, OptionValue>
+		~ merged root-to-leaf, so local values overwrite ancestors' NT.globals-direction
+	fn findCommand(name string) -> Command?
+		~ subcommand matched by name or any alias
+	fn findOption(arg string) -> Option?
+		~ option matched by exact short or long flag
+
+	// ==================================================================
+	// errors and exit
+	// ==================================================================
+
+	op error(message string, errorOptions IMPL) -> void
+		effects:
+			~ writes the message via outputError; then, per showHelpAfterError,
+			~ writes the custom string or the full help to stderr; then exits
+			~ via .exit with the given code/exitCode (defaults 'commander.error'/1)
+		~ never returns
+
+	fn exit(exitCode integer, code string, message string) -> void
+		steps:
+			if exitCallback -> ~ invoke it with CommanderError(exitCode, code, message)
+				~ expected not to return; if it does, fall through
+			~ process.exit(exitCode)
+
+	fn unknownOption(flag string) -> void
+		steps:
+			if allowUnknownOption -> return
+			if ~ flag is a long flag and showSuggestionAfterError
+				use SuggestSimilar ~ against visible long flags of self and
+					~ ancestors (stopping at positional-options boundary)
+			~ report UnknownOptionError via .error()
+
+	fn unknownCommand() -> void
+		steps:
+			if showSuggestionAfterError
+				use SuggestSimilar ~ against visible subcommand names and aliases
+			~ report UnknownCommandError via .error()
+
+	// ==================================================================
+	// help
+	// ==================================================================
+
+	op createHelp() -> Help
+		~ new Help with configureHelp() overrides applied
+
+	op helpInformation(contextOptions IMPL) -> string
+		guarantees semi-purity
+		~ renders the full help text via Help.formatHelp, sized to the output
+		~ width; colors stripped when the target has none
+
+	op outputHelp(contextOptions IMPL) -> void
+		effects: ~ writes help to stdout (or stderr with {error: true})
+		steps:
+			emit HelpTextRequested ~ beforeAllHelp on ancestors root-first, then beforeHelp
+			~ write helpInformation (a deprecated legacy callback may transform it)
+			emit HelpTextRequested ~ afterHelp, then afterAllHelp on self and ancestors
+
+	op help(contextOptions IMPL) -> void
+		~ outputHelp, then exit: HelpErrorExit when {error: true} (exit code 1),
+		~ HelpDisplayedExit otherwise (exit code 0); never returns
+
+	op helpOption(flags Flags | bool?, description string?) -> self
+		effects:
+			~ boolean enables/disables the built-in help option; strings
+			~ customise its flags and description (defaults '-h, --help')
+	op addHelpOption(option Option) -> self
+	op helpCommand(enableOrNameAndArgs string | bool?, description string?) -> self
+		effects:
+			~ boolean forces/suppresses the implicit help subcommand; a string
+			~ customises its name and argument (default 'help [command]')
+	op addHelpCommand(helpCommand Command | string | bool, deprecatedDescription string?) -> self
+		~ non-Command arguments fall through to helpCommand() (deprecated usage)
+	op addHelpText(position string, text string | fn() -> string) -> self
+		throws: SetupError
+		effects:
+			~ subscribes text (or its producer, receiving {error, command}) to one
+			~ of the HelpTextRequested moments: beforeAll | before | after |
+			~ afterAll; unknown position is a SetupError
+	fn outputHelpIfRequested(args string[]) -> void
+		~ when args contain the help option's flag: outputHelp and exit via
+		~ HelpDisplayedExit (never returns); otherwise no-op
+
+ref dispatch-order
+	~ authoritative order of outcomes for one parse level, condensed from the
+	~ source: known subcommand > help command > default command > bare
+	~ command-with-subcommands help > requested help flag > missing mandatory
+	~ options > conflicting options > action path (unknown option > argument
+	~ processing) > legacy listeners > unknown command > fall-through.
+
+ref globals-direction
+	~ note the asymmetry: optsWithGlobals lets LOCAL values win (reduce from
+	~ ancestors down), while getOptionValueSourceWithGlobals lets the most
+	~ local DEFINED source win — same direction, but the value merge iterates
+	~ root-first overwriting with descendants.
+
+// ---- suggestions (declared minimally; full spec out of scope) ----
+
+component SuggestSimilar
+	~ did-you-mean helper: picks candidates within an edit-distance threshold
+	~ and formats the '(Did you mean ...?)' suffix; see lib/suggestSimilar.js
+	uses: none
+
+	op suggestSimilar(word string, candidates string[]) -> string
+		guarantees purity
+		~ '' when nothing is similar enough IMPL

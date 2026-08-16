@@ -54,13 +54,13 @@ describe('HeaderParser', () => {
 		assert.deepEqual(sink.drain(), []);
 	});
 
-	it('reports missingReturnType and malformed headers', () => {
+	it('reports malformed headers; an omitted return type reads as void (§11.1)', () => {
 		const { headers, sink } = makeHeaders();
 		headers.parseMember('fn optionalParam(amount ItemAmount = 30)', span);
 		headers.parseMember('static when X()', span);
 		headers.parseMember('constructor(x integer) -> void', span);
 		headers.parseMember('set(other)', span);
-		assert.deepEqual(sink.drain().map(diagnostic => diagnostic.code), ['missingReturnType', 'malformedHeader', 'malformedHeader', 'malformedHeader']);
+		assert.deepEqual(sink.drain().map(diagnostic => diagnostic.code), ['malformedHeader', 'malformedHeader', 'malformedHeader']);
 	});
 });
 

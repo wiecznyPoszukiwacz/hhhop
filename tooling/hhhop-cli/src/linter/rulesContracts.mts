@@ -92,7 +92,7 @@ export const effectsAndPurity: LintRule = {
 		for (const declaration of components(context)) {
 			for (const member of allMembers(declaration)) {
 				const kind = member.header.kind;
-				if (kind !== 'op' && kind !== 'fn' && kind !== 'when' && kind !== 'get' && kind !== 'set') continue;
+				if (kind !== 'op' && kind !== 'fn' && kind !== 'hlpr' && kind !== 'when' && kind !== 'get' && kind !== 'set') continue;
 				const effects = sectionsOf(member, 'effects');
 				const purity = sectionsOf(member, 'guarantees').filter(section => section.named === 'purity');
 				if (effects.length > 0 && purity.length > 0) {

@@ -1,0 +1,124 @@
+// ============================================================
+// fastify core — the instance factory and server lifecycle
+// Source of truth: lab/fastify-src/fastify.js, lib/server.js,
+//                  lib/log-controller.js, lib/logger-factory.js (boundary)
+// ============================================================
+
+external Pino
+	~ the logger. fastify only relies on: level methods (trace..fatal, each
+	~ accepting (obj?, msg?)), child(bindings, opts) producing a bound child
+	~ logger, and levels metadata (for validating per-route logLevel).
+	~ option logger: true -> default pino; object -> pino options; a
+	~ pino-like instance is accepted as-is; false/absent -> a no-op logger
+	~ with the same surface (every call discards its arguments)
+
+external NodeHttp
+	~ node:http / node:https / node:http2 servers; injectable via option
+	~ serverFactory(handler, opts) — fastify only needs listen/close/address
+	~ and the request event wired to its routing handler
+
+struct InstanceState
+	~ the kState bag; drives every "you cannot do X anymore" rule
+	listening bool
+	closing bool
+	started bool
+		~ set by avvio's start event; guards route/decorator/parser mutation
+	ready bool
+	booting bool
+	aborted bool
+
+app FastifyInstance
+	~ the value fastify(options) returns and every plugin receives: routing
+	~ surface + lifecycle + extension points. NOT a class in the source — a
+	~ literal extended by avvio and decorators; specified here by its
+	~ contract. Children created by register() prototypally inherit the
+	~ whole surface (SEE.Encapsulation in plugins.hhhop).
+	uses: HookStore
+	uses: Routing
+	uses: Decoration
+	uses: ContentTypeParsing
+	uses: SchemaManagement
+
+	~ construction (the fastify(options) factory):
+	~ validate options (FST_ERR_OPTIONS_NOT_OBJ etc.), snapshot them into a
+	~ deep-frozen initialConfig (reads reflect DEFAULTS applied, not raw
+	~ input), build router + 404 router + http server + schema controller +
+	~ content-type parser + hook store, install avvio (which takes over
+	~ register/after/ready/onClose/close), publish a diagnostics_channel
+	~ initialization event carrying the instance
+
+	// --- route registration surface ---
+	op get(url string, options ParsedValue?, handler fn(ParsedValue, ParsedValue) -> ParsedValue?) -> self
+		~ shorthand for route({method:'GET', ...}); handler may come as the
+		~ 2nd arg, as options.handler, or in the options object — exactly one
+		~ (FST_ERR_ROUTE_DUPLICATED_HANDLER otherwise). Likewise head, post,
+		~ put, delete, options, patch, trace, query; all() spans every
+		~ supported method. IDC per-verb transcription.
+	op route(options ParsedValue) -> self
+		~ the extended form — SEE.Routing.route
+	op addHttpMethod(method string, options ParsedValue?) -> self
+		~ extends the supported method set (e.g. 'MKCOL'); hasBody in options
+		~ decides which set it joins; rejects duplicates and non-uppercase
+
+	// --- boot and shutdown ---
+	op register(plugin Plugin, opts ParsedValue?) -> self
+		~ avvio's use(); the plugin runs LATER, during boot or on demand of
+		~ ready/listen; options may be a function of the instance
+	op after(handler fn() -> void?) -> deferred void
+		~ barrier: everything registered so far is loaded; without an
+		~ argument returns a thenable
+	op ready() -> deferred ParsedValue
+	op ready(handler fn() -> void) -> self
+		~ boots the whole tree: plugins in registration order, then onReady
+		~ hooks (tree walk, SEE.runApplicationHooks); repeated calls share one
+		~ boot. Errors arrive wrapped per AvvioTranslation.
+	op listen(opts ParsedValue?, callback fn() -> void?) -> deferred string
+		~ implies ready(); binds the http server, then sets state.listening,
+		~ then runs onListen hooks (non-failing). Returns/resolves the bound
+		~ address. Options mirror node's listen (port, host, path, signal —
+		~ an aborted signal closes instead); default host 'localhost' binds
+		~ BOTH 127.0.0.1 and ::1 when available (extra bindings tracked and
+		~ closed with the server) #LocalhostDualBind
+	op close() -> deferred void
+		~ reverse-order shutdown: state.closing set, routes start refusing
+		~ (SEE.routeHandler), preClose hooks (tree), then avvio close chain
+		~ (onClose handlers reverse), keep-alive/idle connections force-closed
+		~ per forceCloseConnections option, http server unbound.
+		~ Calling listen after close -> FST_ERR_REOPENED_CLOSE_SERVER.
+	op inject(opts ParsedValue?) -> deferred ParsedValue
+		~ fake HTTP dispatch (light-my-request): implies ready(), feeds a
+		~ synthesized req/res pair through the full pipeline — the testing
+		~ path; no sockets involved
+
+	// --- error and 404 surface ---
+	op setErrorHandler(handler fn(FstError, ParsedValue, ParsedValue) -> ParsedValue) -> self
+		~ per-encapsulation-context; second set in the SAME context throws
+		~ FST_ERR_ERROR_HANDLER_ALREADY_SET unless option
+		~ allowErrorHandlerOverride (a child context may always set its own).
+		~ Handlers CHAIN: a throwing handler falls back to its parent's
+		~ handler, ultimately to the default (log + status from error
+		~ .statusCode/.status >= 400 else 500 + serialized error body)
+	op setNotFoundHandler(opts ParsedValue?, handler fn(ParsedValue, ParsedValue) -> ParsedValue?) -> self
+		~ per prefix+context, once (second set for the same prefix throws);
+		~ may carry its own preValidation/preHandler; the default replies 404
+		~ with a JSON {message, error, statusCode} body. Routed through a
+		~ SEPARATE 404 router keyed by prefix — bad URLs and no-match both
+		~ land there #EncapsulatedNotFound
+
+	// --- introspection ---
+	op hasRoute(options ParsedValue) -> bool
+	op findRoute(options ParsedValue) -> ParsedValue?
+		~ a REDUCED view (handler, params, searchParams) — deliberately not
+		~ the live route store, so callers cannot mutate routing state
+	op printRoutes(opts ParsedValue?) -> string
+	op printPlugins() -> string
+	op hasPlugin(name string) -> bool
+		~ true for plugins registered by any ANCESTOR context too
+	~ read-only getters: version, prefix, pluginName (chain joined with
+	~ ' -> '), listeningOrigin, addresses(), supportedMethods,
+	~ validatorCompiler/serializerCompiler, errorHandler, genReqId,
+	~ initialConfig. IDC individually.
+
+	~ log controller: option disableRequestLogging and per-route logLevel
+	~ gate the built-in request/response/error log lines; the controller
+	~ centralizes them so a custom logger sees consistent events — IMPL

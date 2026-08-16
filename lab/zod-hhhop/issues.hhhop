@@ -1,0 +1,241 @@
+reference lang TypeScript
+
+// ============================================================
+// zod v4 core — issues and errors
+// Source of truth: lab/zod-src/packages/zod/src/v4/core/errors.ts
+// ============================================================
+// An "issue" is one validation finding; a parse produces a list of them.
+// $ZodIssue is a tagged union (discriminator: code) — written here as a
+// union of structs, per the spec's stance on tagged unions.
+
+// ---- payload-of-a-parse types ------------------------------
+
+type ParsedValue IMPL
+	~ a runtime value flowing through parsing; its static type is the domain
+	~ of zod's type-level inference, which hhhop does not model (see TODO)
+
+type PathSegment string | integer
+	~ property key on the path from the root input to the offending value
+	~ (symbols allowed in the source; IDC how they are modeled)
+
+// ---- issue subtypes (final, user-facing) -------------------
+
+struct IssueBase
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+		~ present only when ParseContext.reportInput is set
+
+struct IssueInvalidType
+	~ code 'invalid_type'; expected names the type kind (or a class name for
+	~ instanceof checks)
+	expected string
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueTooBig
+	~ code 'too_big'
+	origin string
+		~ 'number' | 'int' | 'bigint' | 'date' | 'string' | 'array' | 'set' | 'file' | …
+	maximum ParsedValue
+		~ number or bigint
+	inclusive bool?
+	exact bool?
+		~ true when the allowed value is fixed (length 5), not a range (min 5)
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueTooSmall
+	~ code 'too_small'; mirror of IssueTooBig with minimum
+	origin string
+	minimum ParsedValue
+	inclusive bool?
+	exact bool?
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueInvalidFormat
+	~ code 'invalid_format'; format is a string-format name ('email', 'uuid',
+	~ 'regex', 'starts_with', …); format-specific extras ride along (pattern
+	~ for regex, prefix for starts_with, suffix for ends_with, includes,
+	~ algorithm for jwt)
+	format string
+	pattern string?
+	code string
+	path PathSegment[]
+	message string
+	input string?
+
+struct IssueNotMultipleOf
+	~ code 'not_multiple_of'
+	divisor float
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueUnrecognizedKeys
+	~ code 'unrecognized_keys' (strict objects)
+	keys string[]
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueInvalidUnion
+	~ code 'invalid_union'; two shapes share the code: no option matched
+	~ (errors = per-option issue lists, inclusive true/absent) and multiple
+	~ options matched in an exclusive union (errors empty, inclusive false,
+	~ matches = indices of the matching options)
+	errors Issue[][]
+	discriminator string?
+	inclusive bool?
+	matches integer[]?
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueInvalidKey
+	~ code 'invalid_key' (map/record key failed)
+	origin string
+		~ 'map' | 'record'
+	issues Issue[]
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueInvalidElement
+	~ code 'invalid_element' (map/set element failed); key identifies the element
+	origin string
+	key ParsedValue
+	issues Issue[]
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueInvalidValue
+	~ code 'invalid_value' (enum/literal mismatch)
+	values ParsedValue[]
+		~ the allowed primitive values
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+struct IssueCustom
+	~ code 'custom' (refinements, z.custom)
+	params ParsedValue?
+	code string
+	path PathSegment[]
+	message string
+	input ParsedValue?
+
+type Issue IssueInvalidType | IssueTooBig | IssueTooSmall | IssueInvalidFormat
+	| IssueNotMultipleOf | IssueUnrecognizedKeys | IssueInvalidUnion
+	| IssueInvalidKey | IssueInvalidElement | IssueInvalidValue | IssueCustom
+
+// ---- raw (internal) issues ---------------------------------
+
+struct RawIssue
+	~ what schemas and checks push during parsing: an Issue minus message and
+	~ path (both optional here — finalization fills them), plus internals
+	code string
+	path PathSegment[]?
+	message string?
+	input ParsedValue
+		~ always present internally; stripped from the final issue unless
+		~ reportInput
+	inst ParsedValue?
+		~ the schema or check that originated the issue NT.inst-type
+	continue bool?
+		~ when true, later checks keep running after this issue; a raw issue
+		~ with continue absent/false aborts (see SEE.Aborted in base.hhhop)
+
+ref inst-type
+	~ properly $ZodType | $ZodCheck; typed loosely here to keep the issue
+	~ catalog free of a dependency cycle with base.hhhop — PICK at
+	~ implementation time
+
+type ErrorMap fn(RawIssue) -> string?
+	~ customizes the message for an issue; may return a string, an object
+	~ {message}, or nothing (fall through to the next map in priority order:
+	~ per-parse ctx.error > schema def.error > config().customError >
+	~ per-check error > config().localeError > default)
+
+// ---- errors ------------------------------------------------
+
+error ZodError
+	~ thrown by parse/parseAsync (and carried by safe results); holds the
+	~ finalized issues. The message is computed lazily on first read —
+	~ pretty-printed JSON of the issues; toString() returns the message.
+	~ Exists in two flavors: the plain object form ($ZodError, not an Error
+	~ subclass — cheap, no stack capture) and the real Error subclass
+	~ ($ZodRealError) used by the public parse entry points.
+	issues Issue[]
+
+error ZodAsyncError
+	~ synchronous parse encountered a Promise (an async schema or check);
+	~ message directs the user to parseAsync
+
+error ZodEncodeError
+	~ encode (backward direction) hit a unidirectional transform; carries the
+	~ transform's name
+
+// ---- error shaping utilities -------------------------------
+
+struct FlattenedError
+	formErrors string[]
+		~ messages of issues with an empty path
+	fieldErrors Record<string, string[]>
+		~ messages grouped by the first path segment
+
+utility ErrorFormatting
+	~ pure reshaping of a ZodError's issues for display; every function takes
+	~ an optional mapper (issue -> value) defaulting to issue.message
+
+	op flattenError(error ZodError, mapper fn(Issue) -> ParsedValue?) -> FlattenedError
+		guarantees purity
+		~ one level only: path[0] buckets, everything else joins formErrors
+		~ NT.proto-safety
+
+	op formatError(error ZodError, mapper fn(Issue) -> ParsedValue?) -> ParsedValue
+		guarantees purity
+		~ legacy nested shape: mirrors the input object tree; every node holds
+		~ _errors string[] plus child nodes per path segment; issues inside
+		~ invalid_union/invalid_key/invalid_element are recursed with their
+		~ paths prefixed
+
+	op treeifyError(error ZodError, mapper fn(Issue) -> ParsedValue?) -> ParsedValue
+		guarantees purity
+		~ successor of formatError: nodes hold errors string[], object children
+		~ under properties, array children under items (index-addressed)
+
+	op toDotPath(path PathSegment[]) -> string
+		guarantees purity
+		~ 'a.b[0]' rendering; numeric and non-identifier segments in brackets,
+		~ bracket content JSON-quoted for strings
+		example:
+			~ toDotPath(['users', 0, 'first name']) -> 'users[0]["first name"]'
+
+	op prettifyError(error ZodError) -> string
+		guarantees purity
+		~ human-readable multiline rendering: issues sorted by path length,
+		~ each as '✖ <message>' plus '  → at <dotPath>' when the path is
+		~ non-empty
+
+ref proto-safety
+	~ shared hardening rule for flatten/format/treeify: a path segment may
+	~ collide with an inherited property name ('__proto__', 'constructor',
+	~ 'toString'); nodes must be created as own data properties (guarded by
+	~ hasOwnProperty + defineProperty), never by plain assignment through
+	~ the prototype

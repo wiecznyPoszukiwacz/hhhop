@@ -1,0 +1,93 @@
+// ============================================================
+// fastify core — schemas, validation, serialization
+// Source of truth: lab/fastify-src/lib/validation.js, lib/schemas.js,
+//                  lib/schema-controller.js (ajv/fast-json-stringify boundary)
+// ============================================================
+
+external Ajv
+	~ the default validator compiler backend: compile(schema) -> fn(data)
+	~ returning bool with .errors on the fn, supporting $ref resolution
+	~ against registered shared schemas; customizable via option
+	~ ajv.customOptions/plugins (FST_ERR_AJV_CUSTOM_OPTIONS_OPT_* guard the
+	~ option shapes). A custom validatorCompiler replaces it entirely
+	~ (Joi/TypeBox pattern: the compiler returns fn(data) -> bool |
+	~ {error} | {value} — value REPLACES the request part: coercion).
+
+external FastJsonStringify
+	~ the default serializer compiler backend: compile(schema) ->
+	~ fn(data) -> string rendering ONLY the schema-declared shape (the
+	~ response-filtering behavior response schemas are used for)
+
+utility SchemaManagement
+	~ the shared-schema store + compiler plumbing (schema-controller):
+	~ per-encapsulation-context bucket; children see ancestors' schemas
+	uses: none
+
+	op addSchema(&instance ParsedValue, schema ParsedValue) -> self
+		~ requires schema.$id; duplicate $id in scope throws; illegal after
+		~ start
+	op getSchema(id string) -> ParsedValue?
+	op getSchemas() -> ParsedValue
+	op setValidatorCompiler(&instance ParsedValue, compiler ParsedValue) -> self
+	op setSerializerCompiler(&instance ParsedValue, compiler ParsedValue) -> self
+	op setSchemaErrorFormatter(&instance ParsedValue, formatter fn(ParsedValue, string) -> FstError) -> self
+		~ (rawErrors, httpPart) -> Error; must be a sync function
+	op setSchemaController(&instance ParsedValue, opts ParsedValue) -> self
+		~ replaces the whole controller (bucket factory + compilers) — the
+		~ deep-customization hatch; bucket option must be a function
+	~ compilers are built LAZILY: the first route needing validation (or
+	~ serialization) in a context triggers setup with the schemas visible
+	~ there; deriveds contexts recompile only when their schema set diverges
+	~ — IMPL with one observable rule: a shared schema added AFTER a route
+	~ was compiled does not retroactively join that route's $refs
+
+utility SchemaCompilation
+	~ boot-time (preReady) per-route step — SEE.FrozenAtPreReady
+	uses: SchemaManagement
+
+	hlpr normalizeSchema(schema ParsedValue) -> ParsedValue
+		guarantees purity
+		~ shorthand expansion (e.g. bare property lists) — IMPL detail of
+		~ compat with older fastify idioms; IDK exact rules, treat lib/schemas
+		~ normalizeSchema as normative
+	fn compileValidation(context RouteContext, compiler ParsedValue) -> void
+		~ compiles schema.body/querystring/params/headers into context slots;
+		~ headers schema keys are lowercased before compiling (header names
+		~ are case-insensitive) unless a custom compiler is in play; a
+		~ present-but-falsy part draws a warning, not an error; failures wrap
+		~ into FST_ERR_SCH_VALIDATION_BUILD
+	fn compileSerialization(context RouteContext, compiler ParsedValue) -> void
+		~ compiles schema.response keyed by status code — literal ('200'),
+		~ class pattern ('2xx'), or 'default'; anything else ->
+		~ FST_ERR_SCH_RESPONSE_SCHEMA_NOT_NESTED_2XX; a response entry with
+		~ content.<mediaType>.schema compiles per media type (selected at
+		~ send time by the reply's content-type); failures wrap into
+		~ FST_ERR_SCH_SERIALIZATION_BUILD
+
+utility SchemaValidation
+	~ request-time engine
+	uses: SchemaCompilation
+
+	fn validate(context RouteContext, request ParsedValue) -> deferred ParsedValue
+		~ returns false (clean) or the wrapped error; async validators make
+		~ the whole result a promise (MaybeAsync)
+		steps:
+			~ fixed part order: params, body, querystring, headers — FIRST
+			~ failing part wins, later parts are not validated #PartOrder
+			iterate over ~ the parts as part
+				~ fn := compiled validator for the part (body may be keyed by
+				~ request.mediaType when the schema was content-typed); absent
+				~ -> skip
+				~ ret := fn(part value; undefined normalized to null)
+				~ ret false -> raw findings := fn.errors; {error} -> that
+				~ error; {value} -> REPLACE the request part (coercion) and
+				~ pass; a validator throw -> statusCode 500 internal error
+				~ (a validator must not throw on invalid DATA)
+			~ wrap: an Error instance passes through with defaults filled
+			~ (statusCode 400, code FST_ERR_VALIDATION, validationContext);
+			~ raw findings go through schemaErrorFormatter (route > instance >
+			~ default) and carry .validation = findings
+
+	~ response serialization at send time uses the compiled fn for the
+	~ reply's status: exact status first, then its 'Nxx' class, then
+	~ 'default' — SEE.SerializerPrecedence in request-reply.hhhop

@@ -63,6 +63,52 @@ describe('Parser: declarations', () => {
 		assert.equal(parseError?.fields[0]?.name, 'line');
 	});
 
+	it('parses ref notes, argument-less constraints, open structs and on fail headers (v1)', () => {
+		const document = parse(`
+			type Tag string
+				nonEmpty
+				trimmed
+			struct Open
+				id string
+				TBD
+			ref sorting
+				~ comparator semantics live here
+			error WriteError
+				~ storage rejected the write
+			class Store
+				uses: none
+				op get(id string) -> object on fail WriteError
+					guarantees purity
+			utility Helpers
+				hlpr fmt(id string) -> string
+					guarantees purity
+			pattern Singleton
+				op getInstance() -> object
+					guarantees purity
+			class Config follows Singleton
+				uses: none
+				op fill(&buffer string, tpl fn(&acc string) -> void) -> void
+					effects:
+						~ mutates buffer
+		`);
+		assert.deepEqual(document.diagnostics, []);
+		const [tag, open, ref, , store, helpers, singleton, config] = document.declarations;
+		assert.deepEqual(tag?.constraints.map(constraint => [constraint.name, constraint.argument]), [['nonEmpty', ''], ['trimmed', '']]);
+		assert.deepEqual(open?.fields.map(field => field.name), ['id']);
+		assert.equal(ref?.kind, 'ref');
+		assert.equal(ref?.name, 'sorting');
+		const get = store?.members[0];
+		assert.equal(get?.header.returnType?.kind, 'object');
+		assert.equal(get?.header.onFail?.name, 'WriteError');
+		assert.equal(helpers?.kind, 'utility');
+		assert.equal(helpers?.members[0]?.header.kind, 'hlpr');
+		assert.equal(singleton?.kind, 'pattern');
+		assert.deepEqual(config?.relations.map(relation => [relation.relation, relation.target]), [['follows', 'Singleton']]);
+		const fill = config?.members[0];
+		assert.equal(fill?.header.params[0]?.byRef, true);
+		assert.equal(fill?.header.params[1]?.type?.kind, 'function');
+	});
+
 	it('parses components: relations, sections, members, accessors, states, listens', () => {
 		const document = parse(`
 			class LimitedCart extends ShoppingCart implements A, B satisfies C
@@ -179,7 +225,7 @@ describe('Parser: declarations', () => {
 		`);
 		assert.deepEqual(codes(document.diagnostics), [
 			'duplicateReferenceLang', 'malformedDeclaration', 'malformedEnumMember', 'malformedStructField',
-			'sectionOutsideMember', 'missingReturnType', 'unknownMember', 'malformedNamedGuarantee', 'sectionOutsideMember',
+			'sectionOutsideMember', 'unknownMember', 'malformedNamedGuarantee', 'sectionOutsideMember',
 			'malformedTransition', 'danglingContinuation',
 		]);
 	});

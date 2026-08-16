@@ -1,0 +1,83 @@
+// ============================================================
+// commander.js — error catalog
+// Source of truth: lab/commander-src/lib/error.js
+// ============================================================
+// The whole corpus shares this single catalog (§6.1). commander has two
+// public error classes plus a family of coded errors that all travel as
+// CommanderError with a distinct `code` string — modeled here as separate
+// hhhop errors so operations can name them precisely; the implementor maps
+// them onto CommanderError with the given code and exitCode.
+
+error CommanderError
+	~ base error for all commander failures; thrown to the user's code when
+	~ exitOverride is installed, otherwise reported and the process exits
+	exitCode integer
+	code string
+		~ id string, e.g. 'commander.unknownOption'
+	message string
+	~ optional nestedError carries an underlying cause (spawn failures)
+
+error InvalidArgumentError
+	~ subclass of CommanderError with code 'commander.invalidArgument' and
+	~ exitCode 1; thrown by choices() validation and by user-supplied parseArg
+	~ functions to signal an invalid option- or command-argument
+	message string
+
+// --- coded parse-time failures (each is a CommanderError with this code) ---
+
+error MissingArgumentError
+	~ code 'commander.missingArgument': required command-argument not supplied
+	message string
+
+error OptionMissingArgumentError
+	~ code 'commander.optionMissingArgument': option declared <required> used
+	~ without a value
+	message string
+
+error MissingMandatoryOptionError
+	~ code 'commander.missingMandatoryOptionValue': mandatory option has no
+	~ value after parsing
+	message string
+
+error ConflictingOptionError
+	~ code 'commander.conflictingOption': two options declared as conflicting
+	~ were both supplied (from cli, env or implied — not defaults)
+	message string
+
+error UnknownOptionError
+	~ code 'commander.unknownOption': unrecognized option and unknown options
+	~ are not allowed; message may carry a did-you-mean suggestion
+	message string
+
+error UnknownCommandError
+	~ code 'commander.unknownCommand': first operand matches no subcommand;
+	~ message may carry a did-you-mean suggestion
+	message string
+
+error ExcessArgumentsError
+	~ code 'commander.excessArguments': more command-arguments than declared
+	~ and excess arguments are not allowed
+	message string
+
+// --- coded non-failure exits (help and version use the same channel) ---
+
+error HelpDisplayedExit
+	~ code 'commander.helpDisplayed', exitCode 0: help was shown on request
+	message string
+
+error HelpErrorExit
+	~ code 'commander.help', exitCode 1 (or current process exit code):
+	~ help shown in an error situation (e.g. missing subcommand)
+	message string
+
+error VersionDisplayedExit
+	~ code 'commander.version', exitCode 0: version was printed; message is
+	~ the version string
+	message string
+
+error SetupError
+	~ author-facing programming mistakes (invalid flags string, duplicate
+	~ option/command registration, variadic not last, hook name unknown, …);
+	~ in the source these are plain Error throws at configuration time, not
+	~ CommanderError — they should crash loudly during development
+	message string

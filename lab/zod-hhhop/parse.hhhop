@@ -1,0 +1,80 @@
+// ============================================================
+// zod v4 core — top-level parse entry points
+// Source of truth: lab/zod-src/packages/zod/src/v4/core/parse.ts
+// ============================================================
+// Free functions taking (schema, value): the schema is data, the entry
+// point drives it. Twelve entry points = one 3-bit matrix:
+//   throwing/safe × sync/async × decode(forward)/encode(backward).
+
+utility ZodParsing
+	~ Runs a schema against a value and finalizes the outcome: on success the
+	~ parsed value, on failure a ZodError built from the finalized issues.
+	~ decode == parse (forward); encode runs the pipeline backward.
+	uses: ZodSchema
+	uses: ZodConfig
+
+	// -- forward, throwing
+
+	op parse(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> ParsedValue
+		throws: ZodError, ZodAsyncError
+		steps:
+			~ build internal ctx with async := false
+			call schema.run(~ {value, issues: []}, ~ the ctx)
+			if ~ result is a Promise -> throw ZodAsyncError
+			if ~ result has issues
+				~ finalize each raw issue (message via the error-map priority
+				~ chain, path defaults, input stripping per reportInput)
+				throw ZodError
+			return ~ result.value
+
+	op parseAsync(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> deferred ParsedValue
+		throws: ZodError
+		~ as parse, with async := true: a Promise result is awaited instead of
+		~ being an error
+
+	// -- forward, safe (no throw on validation failure)
+
+	op safeParse(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> ParsedValue on fail ZodError
+		throws: ZodAsyncError
+		~ same pipeline as parse; validation failure becomes the failure side
+		~ of the result instead of a throw — only the sync/async misuse still
+		~ throws
+
+	op safeParseAsync(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> deferred ParsedValue on fail ZodError
+
+	// -- backward (encode): output-side value in, input-side value out
+
+	op encode(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> ParsedValue
+		throws: ZodError, ZodAsyncError, ZodEncodeError
+		~ parse with ctx.direction := backward; transforms run in reverse,
+		~ a unidirectional transform throws ZodEncodeError
+
+	op decode(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> ParsedValue
+		throws: ZodError, ZodAsyncError
+		~ alias of parse — decode IS the forward direction
+
+	op encodeAsync(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> deferred ParsedValue
+		throws: ZodError, ZodEncodeError
+	op decodeAsync(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> deferred ParsedValue
+		throws: ZodError
+
+	op safeEncode(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> ParsedValue on fail ZodError
+		throws: ZodAsyncError, ZodEncodeError
+	op safeDecode(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> ParsedValue on fail ZodError
+		throws: ZodAsyncError
+	op safeEncodeAsync(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> deferred ParsedValue on fail ZodError
+		throws: ZodEncodeError
+	op safeDecodeAsync(schema ZodSchema, value ParsedValue, ctx ParseContext?) -> deferred ParsedValue on fail ZodError
+
+	// -- issue finalization
+
+	hlpr finalizeIssue(iss RawIssue, ctx ParseContextInternal, config Config) -> Issue
+		guarantees purity
+		~ turns a raw issue into a user-facing one: fills message via the
+		~ error-map priority chain (SEE the ErrorMap declaration in
+		~ issues.hhhop), defaults path to [], drops input unless
+		~ ctx.reportInput, drops the internal fields (inst, continue)
+
+	~ note: the source builds every entry point from an injectable error class
+	~ (_parse(Err) -> parse) so classic/mini can substitute their own ZodError
+	~ subclass; that layering is a packaging concern — IMPL

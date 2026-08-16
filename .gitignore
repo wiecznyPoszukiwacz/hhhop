@@ -1,0 +1,7 @@
+node_modules/
+
+# Reference clones of external projects specced in lab/ (own .git inside);
+# re-clone them locally when needed — only the *.hhhop specs are tracked here.
+lab/commander-src/
+lab/fastify-src/
+lab/zod-src/

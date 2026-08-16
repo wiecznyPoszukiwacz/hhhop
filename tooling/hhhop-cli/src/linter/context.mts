@@ -17,7 +17,7 @@ import { COMPONENT_KINDS } from '../types.mjs';
 /** Type names that need no declaration under the TypeScript reference language (spec §4). */
 export const BUILTIN_TYPES: ReadonlySet<string> = new Set([
 	// hhhop common types
-	'integer', 'float', 'string', 'bool', 'void', 'object', 'Array', 'Result',
+	'integer', 'float', 'string', 'bool', 'void', 'object', 'Array', 'Result', 'Self', 'self',
 	// TypeScript
 	'number', 'boolean', 'bigint', 'symbol', 'undefined', 'null', 'never', 'unknown', 'any',
 	'Map', 'Set', 'WeakMap', 'WeakSet', 'Record', 'Promise', 'Date', 'RegExp', 'Error', 'Function',
@@ -123,6 +123,9 @@ export function collectTypeNames(node: TypeNode | undefined): { types: string[];
 				return;
 			case 'array':
 				visit(current.element, false);
+				return;
+			case 'optional':
+				visit(current.element, errorPosition);
 				return;
 			case 'function':
 				for (const arg of current.args) visit(arg, false);
@@ -243,7 +246,7 @@ export function ancestorsOf(declaration: Declaration, index: DeclarationIndex): 
  */
 export function findMethod(declaration: Declaration, name: string, index: DeclarationIndex): { member: Member; owner: Declaration } | null {
 	for (const owner of [declaration, ...ancestorsOf(declaration, index)]) {
-		const member = owner.members.find(item => (item.header.kind === 'op' || item.header.kind === 'fn' || item.header.kind === 'when') && item.header.name === name);
+		const member = owner.members.find(item => (item.header.kind === 'op' || item.header.kind === 'fn' || item.header.kind === 'hlpr' || item.header.kind === 'when') && item.header.name === name);
 		if (member !== undefined) return { member, owner };
 	}
 	return null;

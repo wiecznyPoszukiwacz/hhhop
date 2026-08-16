@@ -61,7 +61,6 @@ export type ParserDiagnosticCode =
 	| 'duplicateReferenceLang'
 	| 'unknownMember'
 	| 'malformedHeader'
-	| 'missingReturnType'
 	| 'malformedParameter'
 	| 'malformedTypeExpression'
 	| 'unknownSection'
@@ -93,7 +92,6 @@ export type LinterDiagnosticCode =
 	| 'emitNotDeclared'
 	| 'effectsWithPurity'
 	| 'missingEffectsOrPurity'
-	| 'opOverloaded'
 	| 'overloadsNotGrouped'
 	| 'callWithoutUses'
 	| 'superMethodNotOverridden'
@@ -167,7 +165,7 @@ export interface Block {
 // ------------------------------------------------------------ type expressions
 
 /** Shape of a parsed type expression node. */
-export type TypeNodeKind = 'named' | 'union' | 'array' | 'function' | 'literal' | 'tbd' | 'object';
+export type TypeNodeKind = 'named' | 'union' | 'array' | 'function' | 'literal' | 'tbd' | 'object' | 'optional';
 
 /** A parsed type expression; fields beyond kind/text are meaningful per kind. */
 export interface TypeNode {
@@ -178,7 +176,7 @@ export interface TypeNode {
 	name?: Identifier;
 	/** named: generic arguments; union: alternatives; function: parameter types. */
 	args: TypeNode[];
-	/** kind array: the element type. */
+	/** kind array / optional: the element type. */
 	element?: TypeNode;
 	/** kind function: the return type. */
 	returns?: TypeNode;
@@ -194,6 +192,8 @@ export type ParamForm = 'nameAndType' | 'nameOnly' | 'typeOnly' | 'withDefault';
 /** One parameter of a member header. */
 export interface Parameter {
 	form: ParamForm;
+	/** True when the parameter carries a leading `&` — the operation mutates it (§11.2). */
+	byRef?: boolean;
 	name?: Identifier;
 	type?: TypeNode;
 	/** Literal after `=`, verbatim (may be TBD). */
@@ -211,6 +211,7 @@ export type MemberKind =
 	| 'destructor'
 	| 'op'
 	| 'fn'
+	| 'hlpr'
 	| 'when'
 	| 'get'
 	| 'set';
@@ -224,6 +225,10 @@ export interface MemberHeader {
 	isOverride: boolean;
 	params: Parameter[];
 	returnType?: TypeNode;
+	/** True when the return type is prefixed with `view` — a live view, not a copy (§11.4). */
+	view?: boolean;
+	/** Errors after `on fail` in the return position (spec §6.3); a union for several. */
+	onFail?: TypeNode;
 	propertyType?: TypeNode;
 	span: Span;
 }
@@ -236,6 +241,7 @@ export type SectionKind =
 	| 'guarantees'
 	| 'effects'
 	| 'steps'
+	| 'must'
 	| 'should'
 	| 'example'
 	| 'deprecated'
@@ -247,7 +253,7 @@ export type SectionKind =
 	| 'invariants';
 
 /** Named guarantees of spec §12.2. */
-export type NamedGuarantee = 'purity' | 'idempotency';
+export type NamedGuarantee = 'purity' | 'semi-purity' | 'idempotency';
 
 /** Kind of a body line inside a section — the spec §13 vocabulary plus prose/fence. */
 export type StepKind =
@@ -328,19 +334,25 @@ export type DeclarationKind =
 	| 'const'
 	| 'param'
 	| 'error'
+	| 'ref'
 	| 'class'
 	| 'api'
 	| 'component'
 	| 'executable'
+	| 'service'
+	| 'utility'
+	| 'external'
+	| 'pattern'
+	| 'app'
 	| 'interface';
 
 /** Component kinds — the subset of declarations that own members. */
 export const COMPONENT_KINDS: ReadonlySet<DeclarationKind> = new Set<DeclarationKind>([
-	'class', 'api', 'component', 'executable', 'interface',
+	'class', 'api', 'component', 'executable', 'service', 'utility', 'external', 'pattern', 'app', 'interface',
 ]);
 
 /** The three inheritance relations of spec §15.1. */
-export type ComponentRelation = 'extends' | 'implements' | 'satisfies';
+export type ComponentRelation = 'extends' | 'implements' | 'satisfies' | 'follows';
 
 /** One relation clause of a component header. */
 export interface Relation {

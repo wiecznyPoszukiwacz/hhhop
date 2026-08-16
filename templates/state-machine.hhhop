@@ -1,0 +1,28 @@
+// Template: a state-machine component. Replace states and operations.
+
+class SessionManager
+	~ Tracks the user session as a state machine.
+
+	uses: none
+
+	states:
+		anonymous -> logged in
+		logged in -> anonymous
+
+	op login(user string, password string) -> deferred bool
+		requires:
+			state is anonymous
+		steps:
+			~ validate credentials
+			if ~ credentials valid
+				transition to logged in
+		effects:
+			~ changes the session state
+
+	op logout() -> void
+		requires:
+			state is logged in
+		steps:
+			transition to anonymous
+		effects:
+			~ changes the session state
