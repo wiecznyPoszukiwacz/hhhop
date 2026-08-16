@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx vitest run *)",
+      "Bash(npx tsc --noEmit *)",
+      "Bash(/home/arcymag/trove/claude-code-setup/skills/scope-guard/scope-guard.sh report *)",
+      "Bash(~/.claude/skills/scope-guard/scope-guard.sh report *)",
+      "Bash(pnpm test *)",
+      "Bash(pnpm typecheck *)",
+      "Bash(npm test *)",
+      "Bash(pnpm exec vitest run *)",
+      "Bash(pnpm vitest run *)",
+      "Bash(npm run test *)",
+      "Bash(/home/arcymag/.claude/skills/branch-preflight/preflight.sh *)",
+      "Bash(npm run typecheck *)",
+      "Bash(npm view *)",
+      "Bash(npx --yes tree-sitter-cli@latest parse *)",
+      "Bash(pnpm exec tsc --noEmit *)",
+      "Bash(/home/arcymag/trove/claude-code-setup/skills/scope-guard/scope-guard.sh status *)",
+      "Bash(~/.claude/skills/scope-guard/scope-guard.sh status *)",
+      "Bash(/home/arcymag/trove/claude-code-setup/skills/scope-guard/scope-guard.sh init *)",
+      "Bash(~/.claude/skills/scope-guard/scope-guard.sh init *)",
+      "Bash(/home/arcymag/trove/claude-code-setup/skills/scope-guard/scope-guard.sh quick *)",
+      "Bash(~/.claude/skills/scope-guard/scope-guard.sh quick *)",
+      "Bash(/home/arcymag/trove/claude-code-setup/skills/scope-guard/scope-guard.sh log-edit *)",
+      "Bash(~/.claude/skills/scope-guard/scope-guard.sh log-edit *)",
+      "Bash(/home/arcymag/trove/claude-code-setup/skills/scope-guard/scope-guard.sh add-discovery *)",
+      "Bash(~/.claude/skills/scope-guard/scope-guard.sh add-discovery *)",
+      "Bash(/home/arcymag/trove/claude-code-setup/skills/scope-guard/scope-guard.sh include *)",
+      "Bash(~/.claude/skills/scope-guard/scope-guard.sh include *)",
+      "Bash(/home/arcymag/trove/claude-code-setup/skills/scope-guard/scope-guard.sh bypass *)",
+      "Bash(~/.claude/skills/scope-guard/scope-guard.sh bypass *)"
+    ]
+  }
+}

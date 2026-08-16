@@ -66,7 +66,26 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   wystarczy zalecenie „unia struktur + wspólne pola przez … (brak `extends` dla
   struct — kolejna mini-luka)”. AST parsera to naturalny test: po decyzji
   przepisać `ast.hhhop` i zobaczyć, czy się czyta. Dziś tylko w „Pomysłach”.
-- [ ] **Domyślne wartości parametrów będące wyrażeniami** (luka z take4; archiwum
+  **Decyzja właściciela (2026-08-16): temat świadomie zignorowany** — unia
+  struktur (c) już wyraża unie oznakowane, pola warunkowe zostają prozą;
+  dokładanie `variant`/`if` w typach idzie pod prąd kierunku odchudzania
+  języka. Koszt (brak diagnostyki `kind`↔pola) zaakceptowany. Alternatywna
+  droga na pełne wyrażenie intencji: załączane pliki źródłowe (punkt niżej).
+- [ ] **Załączanie plików źródłowych do spec** (właściciel, 2026-08-16) —
+  eskalacja mechanizmu fence (§3.4): fragment → blok wieloliniowy z tagiem
+  (decyzja już jest, punkt o fence'ach) → cały plik w danym języku dołączony
+  do dokumentu spec jako sposób na pełne wyrażenie intencji tam, gdzie hhhop
+  nie wystarcza (np. unie oznakowane z luki 2). **Nacisk: załączony plik może
+  być twardym wymuszeniem wobec implementatora** — dwa sztandarowe przypadki:
+  (1) autor chce wymusić dokładnie taki, a nie inny kształt/kod na
+  implementatorze (plik = część normatywna kontraktu, nie ilustracja);
+  (2) autor dołącza `.d.ts` zewnętrznej biblioteki — typy środowiska stają się
+  wiążące. Do zaprojektowania: składnia dołączenia (deklaracja w dokumencie?
+  konwencja katalogu przy korpusie §2?), oznaczenie statusu załącznika
+  (normatywny wzorzec / przykład / szkic — może placeholderami §3.6 albo
+  tagiem), relacja do §20 (twarde wymagania) i §22 (project phase), zachowanie
+  toolingu (parser nie parsuje treści, ale `context`/`report` powinny załącznik
+  pokazać i policzyć). (luka z take4; archiwum
   `braki-jezyka-propozycje.md` §9) — `now Millis = Date.now()`, `options = {}`
   nie mają składni v1; take4 pisze `= TBD` z komentarzem. Propozycja z archiwum:
   po `=` dopuścić te same mechanizmy co w ciałach — fence (`= ```Date.now()```)
@@ -106,6 +125,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   Alternatywa (opcjonalne `call`, gdy linia jednoznacznie wygląda na wywołanie)
   — odrzucić: przeczy „`~` opcjonalna, gdy linter nie ma wątpliwości” w drugą
   stronę i komplikuje `matchPhrase`.
+  **Decyzja właściciela (2026-08-16): odwrócona — weszła do spec.** `call`
+  opcjonalne, gdy linia zaczyna się wprost od wywołania z kropką/prefiksem
+  (`self.m(`, `.m(`, `super.m(`, `Dep.m(`); gołe `ident(` zostaje prozą.
+  Ponadto `call` i `uses:` rozłączone jak `throw`/`throws:` — pełna lista
+  zależności = suma `uses:` i celów `call`, redundancja = warning, dawny błąd
+  „call bez `uses:`” usunięty (§8.2, §13, §18). Tooling do synchronizacji
+  (`matchPhrase`, `callWithoutUses`) — element zbiorczy niżej.
 - [ ] **Appendix B specu do domknięcia**: B.1 (asymetria separatora enumów) —
   rozstrzygnąć razem z punktem „enumy numeryczne tracą `=`”; B.2 (severity
   „bez `effects:` i bez `purity`”) — razem z punktem o poziomach raportowania
@@ -139,8 +165,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   strictMode bool // also report…`) i przenieść ją do prozy; w AST pola
   `Member.comment` / `Declaration.comment` przestają być „documentation” — mogą
   zostać jako warstwa bezstratna, ale `hhhop dump`/`context` nie powinny ich
-  traktować jak opisu. Luka 8 (`//` w prozie, URL-e): nadal otwarta — decyzja
-  nie mówi, czy `//` wewnątrz linii `~` zaczyna komentarz.
+  traktować jak opisu. Luka 8 (`//` w prozie, URL-e): **domknięta (2026-08-16)**
+  — w linii prozy `//` jest dosłowne (URL-e bezpieczne), komentarz zaczyna się
+  tylko poza prozą; całość wpisana do §3.2. Zostaje część toolingowa
+  (przegląd `lab/hhhop/*.hhhop`, pola `comment` w AST, lexer `splitComment`).
 - [ ] **Decyzja właściciela (2026-08-15): fence ``` może być wielolinijkowy** —
   zamyka lukę 9 z `parser.hhhop`; **w razie wątpliwości składnię rozstrzyga
   Markdown** (fenced code blocks). Problem: §3.4 ma tylko przykład jednoliniowy,
@@ -179,7 +207,9 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   (`scan` — krok „zbierz fence” przed `splitComment`; `classify`; przykłady),
   `ast.hhhop` (`Span` wieloliniowy?, `unterminatedFence`, `lang?`), `lexer.mts` +
   testy, tree-sitter (external scanner — i tak potrzebny do wcięć), fixtures.
-- [ ] **Enumy numeryczne tracą `=`** (właściciel, 2026-08-15). §5.3 każe pisać
+- [ ] **Enumy numeryczne tracą `=`** (właściciel, 2026-08-15). **Część spec
+  wykonana 2026-08-16**: §5.3 ujednolicone (`read 1`, jednoliniowo `allowed 1,
+  denied 2`), notka B.1 usunięta z Appendix B; zostaje tooling (niżej). §5.3 każe pisać
   `read = 1` w enumach `integer`, ale parser (`parseEnumMemberLine`) po sparsowaniu
   zostawia tylko `{name, value}` — informacja, czy `=` było, ginie. Skutki do
   sprawdzenia: `read 1` (bez `=`) w enumie `integer` przechodzi bez diagnostyki,
@@ -219,7 +249,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   (`class Lexer // physical lines -> …` do przepisania).
 - [ ] **Decyzja właściciela (2026-08-15): wyjątki wymienione w `throws:`, ale nieobecne
   nigdzie indziej (żadnego `throw X` w `steps:`, żadnego `on X` u wołających), są
-  podejrzane** — diagnostyka o poziomie co najmniej **notice**. Do zrobienia: reguła
+  podejrzane** — diagnostyka o poziomie co najmniej **notice**.
+  **Uwaga (2026-08-16):** po rozłączeniu `throw`/`throws:` w spec regułę trzeba
+  przeformułować — sam brak `throw X` w krokach nie jest już podejrzany
+  (`throws:` bez `throw` = pełnoprawna forma „może rzucić, miejsce wybiera
+  implementator"); podejrzane jest dopiero, gdy wyjątku nie dotyka nikt w całym
+  korpusie (ani `throw`, ani `on X`). Do zrobienia: reguła
   w §18 (i przy §12.7), implementacja w linterze (`throws:` ⊄ zbiór rzucanych/
   obsługiwanych błędów w całym korpusie §2). Wiąże się z tym **wprowadzenie
   poziomów raportowania**: dziś jest tylko tryb `strict` (parser `strictMode`,
@@ -264,8 +299,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   odziedziczone. Ściśle wiąże się z poprzednim punktem (brak `on X` przy `call`
   = propagacja, gdy `fn` dziedziczy) — razem: brak `on X` w `fn` nie jest
   alarmem, tylko dziedziczy; w `op` — alarm albo jawne `throws:`.
-- [ ] **Sprawdzić, czy `via` i `over` w messagingu (§7) to dobre słowa i czy nie
-  powinny mieć aliasów** (właściciel, 2026-08-15). Dziś: `channel X Envelope over
+- [x] (2026-08-16) **Sprawdzić, czy `via` i `over` w messagingu (§7) to dobre słowa i czy nie
+  powinny mieć aliasów** (właściciel, 2026-08-15). **Rozstrzygnięte: zostają
+  dwa różne słowa, bez aliasów** — rozróżnienie koduje poziom (`over` =
+  warstwa nad infrastrukturą, `via` = trasa zdarzenia); pomyłka ma się źle
+  czytać. Zdanie uzasadniające dopisane do §7. Dziś: `channel X Envelope over
   <bus>`, `event E Payload via <channel>` — dwa różne przyimki dla dwóch poziomów
   („kanał nad szyną”, „event przez kanał”), łatwo pomylić. Do rozważenia: jedno
   słowo dla obu (`on`? — koliduje z `on X ->` w krokach; `through`, `in`),
@@ -284,7 +322,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   odwrotna reguła („nazwa nie-tablicowa nie kończy się na `s`”? też złe: `status`,
   `bus`), albo tylko notice z możliwością wyłączenia. Do decyzji, czy w ogóle
   warto (2) egzekwować mechanicznie, czy tylko zalecić w specu (§5, §11.3).
-- [ ] **Rozważyć jedną z par słów kluczowych `op`+`prop` (publiczne) / `fn`+`state`
+- [x] (2026-08-16) **Odrzucone** — deklaratory członków zostają obowiązkowe;
+  wpis w §23 „What hhhop leaves out". Uzasadnienie: `op`/`fn` nie znaczą już
+  public/private (intent + §21), doszedł `hlpr` (goły nagłówek nie wskazuje
+  rodzaju), a gołe linie są już przeciążone (proza bez `~`, call bez `call`);
+  zysk czysto pisarski. Oryginalny punkt:
+  **Rozważyć jedną z par słów kluczowych `op`+`prop` (publiczne) / `fn`+`state`
   (prywatne) jako opcjonalną** (właściciel, 2026-08-15) — tzn. jedna widoczność
   jest domyślna i jej słowo można pominąć: `add(item Item) -> bool` bez `op`,
   `contents Item[]` bez `state` (albo odwrotnie). Do rozważenia: która para ma
@@ -296,7 +339,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   „tylda opcjonalna, gdy linter nie ma wątpliwości” robi się trudniejsza.
   Do decyzji też, czy `readonly` (§9) zostaje osobno i jak z `static`/`when`.
   Wpisać do §9/§11 po decyzji; luka do listy w `parser.hhhop`.
-- [ ] **Rozważyć rezygnację z `readonly` na rzecz `prop` z `get()` i bez `set(value)`**
+- [x] (2026-08-16) **Odrzucone — `readonly` zostaje.** Uzasadnienie: sprzeczne
+  z decyzją „każdy członek nazywa swój rodzaj wprost" (§23) — znaczenie
+  kodowane w braku `set()` to najłatwiejsze do przeoczenia miejsce spec;
+  polityka `additions:` (§20.1) rozróżnia po deklaratorach; `readonly` to
+  notacja TS verbatim (§1); argument „mniej słów" padł razem z odrzuconą
+  opcjonalną parą op/prop. Bez zmian w spec (status quo). Oryginalny punkt:
+  **Rozważyć rezygnację z `readonly` na rzecz `prop` z `get()` i bez `set(value)`**
   (właściciel, 2026-08-15). Dziś (§9, §9.1): `readonly` = osobne słowo kluczowe,
   a `set` pod nim to błąd. Alternatywa: `prop version integer` + tylko sekcja
   `get()` = tylko do odczytu; brak akcesorów = domyślnie read-write. Zalety: jedno
@@ -308,7 +357,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   z punktem o opcjonalnej parze `op`/`prop` (jeśli `prop` znika jako słowo,
   read-only trzeba wyrazić inaczej). Po decyzji: §9/§9.1, `HeaderParser`
   (`MemberKind.readonly`), linter (reguła „set pod readonly”), fixtures.
-- [ ] **Rozważyć, czy `static` (§11.2) jest rzeczywiście potrzebne — czy nie
+- [x] (2026-08-16) **Rozstrzygnięte: `static` usunięty z języka** — podsekcja
+  §11.2 skasowana, zakaz w §8.1 zdjęty, wpis w sekcji „What hhhop leaves out"
+  (wymuszenie statyczności — tylko prozą). Tooling do synchronizacji.
+  Oryginalny punkt: **Rozważyć, czy `static` (§11.2) jest rzeczywiście potrzebne — czy nie
   przenieść tego do prozy** (właściciel, 2026-08-15). Dziś: modyfikator przed
   `fn`/`op`, jedyna reguła formalna to zakaz na `api` (§8.1). Za usunięciem:
   hhhop opisuje kontrakt, nie mechanikę klasy w języku docelowym (patrz §1 —
@@ -320,7 +372,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   utility bez instancji; reguła §8.1 straci formalny haczyk. Po decyzji: §11.2,
   §8.1, §18, `HeaderParser` (`static` w `MemberHeader`), linter (`apiRestriction`),
   tree-sitter, fixtures.
-- [ ] **Potrzebny formalny sposób opisania zależności czasowych/protokołu między
+- [x] (2026-08-16) **Wpisane do spec: sekcja `protocol:` (§12.10)** — wariant
+  (d), wyrażenie sekwencji (`connect (query | execute)* close`; `*`/`+`/`?`,
+  nawiasy, `|`), proza jako fallback; dla rozgałęzionych cykli — §16, bez
+  dublowania. Tooling (parser sekcji, sprawdzanie wywołań) — później.
+  Oryginalny punkt:
+  **Potrzebny formalny sposób opisania zależności czasowych/protokołu między
   operacjami** (właściciel, 2026-08-15): `query()` po `connect()`, `close()` po
   `query()`, `close()` wymagane, jeżeli było `query()`, nie można `query()`, jeżeli
   nie było `connect()`. Dziś tylko proza w `requires:`/`guarantees:` albo pełna
@@ -336,7 +393,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   linterem (klient w `steps:` woła `query()` bez wcześniejszego `connect()` w tej
   samej operacji — wykrywalne tylko lokalnie), zdolność `context`/dump do
   pokazania protokołu implementorowi. Kandydat na lukę 15 w `parser.hhhop`.
-- [ ] **Rozważyć sekcję `must:`** (właściciel, 2026-08-15) — trzeci stopień mocy
+- [x] (2026-08-16) **Wpisane do spec: §12.4 „three binding strengths"** —
+  `steps:` (MUST + kolejność + kompletność), `must:` (MUST bez kolejności,
+  bez kompletności), `should:` (sugestia); wspólny słownik §13, frazy formalne
+  wiążą we wszystkich trzech, sekcje mogą współistnieć; dopasowane §6.2, §13,
+  §14, §12.7. Tooling (`SectionKind`, `StepParser`) — później. Oryginalny punkt:
+  **Rozważyć sekcję `must:`** (właściciel, 2026-08-15) — trzeci stopień mocy
   wiążącej ciała operacji między `steps:` a `should:` (§12.4): `must:` opisuje
   twarde wymagania, których nie można pominąć, ale zostawia większą swobodę niż
   `steps:` (bez narzuconej kolejności / bez wymogu, że to wszystkie elementy
@@ -348,7 +410,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   o różnej wadze), jak linter traktuje `throw`/`emit`/`call` w `must:` (te same
   reguły §12.7/§8.2 co w `steps:`), inline `must: …` jak `should: …`. Po
   decyzji: §12.4, §13, `SectionKind` w `ast.hhhop`, `StepParser`, linter, fixtures.
-- [ ] **Dopuścić jednolinijkowe warianty sekcji** (właściciel, 2026-08-15): `must:
+- [x] (2026-08-16) **Wpisane do spec: reguła ogólna w §12** — każda sekcja ma
+  formę blokową i jednolinijkową (z dwukropkiem; rozważono i odrzucono formę
+  bez dwukropka — kolizja z prozą); oneliner = dokładnie jedna linia treści;
+  inline + dzieci legalne (inline = pierwsza linia); dwukropek pomijalny tylko,
+  gdy nic nie następuje (`guarantees purity`). Formatter/strict — później.
+  Oryginalny punkt:
+  **Dopuścić jednolinijkowe warianty sekcji** (właściciel, 2026-08-15): `must:
   …`, `should: …`, `steps: …`, `requires: …`, `guarantees: …`, `effects: …` itd. —
   tekst po dwukropku w tej samej linii zamiast pojedynczego dziecka. Spec dziś
   pokazuje to tylko mimochodem (`should: do fn stuff` w §11.4, `uses: none`,
@@ -360,7 +428,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   Do rozstrzygnięcia: czy inline + dzieci naraz jest legalne (dziś: inline jako
   pierwszy krok, dzieci dalej — czy raczej błąd/warning „wybierz jedną formę”),
   jak formatter/`dump` odtwarza formę, i czy tryb strict ma preferować którąś.
-- [ ] **Słownik `steps:` (§13): dodać różne warianty `return`** (właściciel,
+- [x] (2026-08-16) **Wpisane do spec: trzy wiersze w §13** — `return <value>`
+  (literał/identyfikator/proza/fence), gołe `return` (wczesne wyjście, `-> void`),
+  `return .method(args)` (reguły `call`); `return ok` pominięte (po `on fail`
+  sukces = zwykłe `return <value>`); warunkowe działa przez istniejące
+  `if <cond> -> <action>`. Reguły lintera — później. Oryginalny punkt:
+  **Słownik `steps:` (§13): dodać różne warianty `return`** (właściciel,
   2026-08-15). Dziś formalny jest tylko `return err X`; zwykłe „return …” to proza
   (`~ return the items sorted by span` w `parser.hhhop`). Kandydaci: `return
   <value>` (wartość/wyrażenie lub proza — `return true`, `return ~ the sorted
@@ -386,7 +459,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   użył formy formalnej), czy sekcja `should:` też podlega (raczej nie — sugestia),
   co z operacją bez żadnego `steps:`/`must:` (wtedy nie zgłaszać — nie ma czego
   sprawdzać), akcesory `get()` (mają niejawny return). Wpisać do §18 (strict).
-- [ ] **Słownik §13: fraza `use <component>` w sekcjach opisujących** (właściciel,
+- [x] (2026-08-16) **Wpisane do spec: wiersz `use <component>` w §13** —
+  krok nad `call`, opcjonalna proza kontekstu, bez `on X`, dziedziczenie
+  wyjątków nie biegnie przez `use`; suma zależności w §8.2 obejmuje cele
+  `use` (symetrycznie do rozłączonego `call`/`uses:`). Tooling — później.
+  Oryginalny punkt:
+  **Słownik §13: fraza `use <component>` w sekcjach opisujących** (właściciel,
   2026-08-15) — podobna do `call`, ale podaje tylko komponent, którego należy
   użyć, bez szczegółów (metody, argumentów): `use Logger`, `use CartRepository`.
   Semantyka: „w tym miejscu implementacja korzysta z tej zależności” — na
@@ -400,7 +478,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   używany może rzucać — czy dziedziczone `throws:` obejmuje `use`? raczej nie,
   bo nie wiadomo, która metoda). Po decyzji: §13, `StepKind` w `ast.hhhop`,
   `StepParser`, linter (`callWithoutUses` → także `use`), fixtures.
-- [ ] **Nowy rodzaj komponentu: `service`** (właściciel, 2026-08-15) — do tabeli §8
+- [x] (2026-08-16) **Wpisane do spec: `service` w tabeli §8** — długo żyjąca
+  instancja o jednej odpowiedzialności, in-process (DI); reguły jak `class`.
+  Tooling — później. Oryginalny punkt:
+  **Nowy rodzaj komponentu: `service`** (właściciel, 2026-08-15) — do tabeli §8
   obok `class` / `api` / `component` / `executable`. Do doprecyzowania: definicja
   wg kryterium §8 („model wywołania”) — np. długo żyjąca instancja o jednej
   odpowiedzialności, wołana przez inne komponenty (in-process, DI), w odróżnieniu
@@ -411,7 +492,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   decyzji: §8 tabela, `DeclarationKind`/`ComponentKind` w `ast.hhhop`, parser
   (lista słów kluczowych top-level), tree-sitter, terminologia „komponent”
   (punkt wyżej — `service` to też komponent).
-- [ ] **Rozszerzyć katalog walidacji typów (§5.1)** (właściciel, 2026-08-15). Dziś:
+- [x] (2026-08-16) **Wpisane do spec: tabela ograniczeń w §5.1** — stringi/liczby/
+  `T[]` wg kuracji (bez `step`/`default`/`nullable`/`deprecated` — pokryte
+  gdzie indziej); `format <name>` z dowolną nazwą; nieznane ograniczenie →
+  proza `~` (implementator honoruje, tooling nie sprawdza). Zgodność z bazą
+  typu (linter) — później. Oryginalny punkt:
+  **Rozszerzyć katalog walidacji typów (§5.1)** (właściciel, 2026-08-15). Dziś:
   `minLen`, `maxLen`, `startsWith`, `regexp` dla stringów, `min`, `max` dla liczb
   („include” — katalog otwarty, ale nic więcej nie nazwane). Kandydaci do
   dopisania i uzgodnienia z parserem/linterem: stringi — `endsWith`, `contains`,
@@ -441,7 +527,14 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   §8.2 „`call dependency.method()` bez wpisu w `uses:`” działa niezależnie od
   strict (błąd) — to zostaje. Ustalić przy okazji poziomów raportowania (punkt
   wyżej): `missingUses` = notice w strict, a nie warning?
-- [ ] **DUŻE: rozważyć zasadność wymogów duplikacji** (właściciel, 2026-08-15) —
+- [x] (2026-08-16) **Rozstrzygnięte per para, wszystko w spec**: `throw`/`throws:`,
+  `emit`/`emits:` — rozłączone (§6.2, §12.7); `call`+`use`/`uses:` — rozłączone
+  (§8.2, §13); `listens:`/`when`, `states:`/`transition to` — rozłączone
+  (§16, §17); `on fail`/`fail with` (dawne `return err`) — wariant per
+  deklarator: `fn`/`hlpr` wyliczane, `op` z obowiązkowym nagłówkiem (§6.3,
+  §20). Wspólny wzorzec: suma obu form, redundancja = warning; `op` = jawny
+  kontrakt (wyjątki i błędy zwracane). Tooling — później. Oryginalny punkt:
+  **DUŻE: rozważyć zasadność wymogów duplikacji** (właściciel, 2026-08-15) —
   spec każe dziś deklarować to samo w dwóch miejscach: `throws: X` w nagłówku
   sekcji **i** `throw X` w krokach (§12.7), `emits: E` **i** `emit E(...)` (§12.7),
   `uses: D` **i** `call D.method()` (§8.2), pewnie też `listens:` vs `when`
@@ -463,7 +556,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   `context` (pokazywanie wyliczonych sekcji z oznaczeniem „derived”).
   Powiązane punkty: automatyczne `throws:` dla `fn`, `use <component>`
   implikujące `uses:`, `uses: none` tylko w strict, `call` bez `on`.
-- [ ] **Decyzja właściciela (2026-08-15) do luki 13 z `parser.hhhop` (kolejność
+- [x] (2026-08-16) **Wpisane do spec: reguła scalania w §12** — bloki tej samej
+  sekcji czytane jako jedna, w kolejności źródła; obejmuje sekcje komponentowe;
+  `uses: none` + nazwy = sprzeczność; kolejność różnych sekcji bez znaczenia.
+  Scalanie parser-vs-konsument i strict — tooling, później; lukę 13 w
+  `parser.hhhop` uaktualnić przy przepisywaniu lab. Oryginalny punkt:
+  **Decyzja właściciela (2026-08-15) do luki 13 z `parser.hhhop` (kolejność
   i krotność sekcji): zduplikowane sekcje są równoważne i legalne** — dwa lub
   więcej bloków `steps:` (i analogicznie innych sekcji tego samego rodzaju) pod
   jedną operacją należy **połączyć w kolejności wystąpienia** w jedną sekcję;
@@ -478,7 +576,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   Wpisać też, czy kolejność **różnych** sekcji ma znaczenie (chyba nie — do
   potwierdzenia) i czy strict ma radzić „scal” (raczej nie, skoro legalne).
   Uaktualnić lukę 13 w `parser.hhhop` po wpisaniu do specu.
-- [ ] **Luka 3 z `parser.hhhop` (pętla w słowniku `steps:`) — właściciel skłania się
+- [x] (2026-08-16) **Wpisane do spec: `iterate over <xs> as <x>` w §13** —
+  `<xs>` identyfikator lub proza, `as <x>` opcjonalne, ciało wcięte jak pod
+  `if`, `<x>` w capture zasięgu ciała; bez wariantów indeks/klucz, bez
+  break/continue (proza). Tooling i przepisanie lab (`~ for each …`) — później.
+  Oryginalny punkt:
+  **Luka 3 z `parser.hhhop` (pętla w słowniku `steps:`) — właściciel skłania się
   ku konstrukcji `iterate over <xs> as <x>`** (2026-08-15), np. `iterate over
   lines as line`, z blokiem kroków wciętym pod spodem (ciało pętli — jak pod
   `if`). Zaleta wobec `for each x in xs`: `iterate` jest jednoznacznym słowem
@@ -497,7 +600,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   matchPhrase`, tree-sitter, linter (identyfikatory), przepisanie `lab/hhhop/
   parser.hhhop` (`~ for each top-level block`, `~ for each path:`) i
   `lexer.hhhop` (`~ for each physical line:`) na `iterate over … as …`.
-- [ ] **Luka 4 z `parser.hhhop` (stałe złożone)** — problem: §5.5 pokazuje tylko
+- [x] (2026-08-16) **Wpisane do spec: JSON w §5.5** — oneliner po `=` i forma
+  wieloliniowa (dzieci bloku `const`); skalary bez zmian; YAML odrzucony
+  (drugi parser, pułapki zgadywania). Tooling (`parseBinding`, `parsedValue`,
+  `malformedConst`, walidacja typu, injection) — później. Oryginalny punkt:
+  **Luka 4 z `parser.hhhop` (stałe złożone)** — problem: §5.5 pokazuje tylko
   `const MAX_AMOUNT integer = 100`; typ `string[]` jest legalny, ale prawa strona
   `= [...]` nie ma składni (parser bierze wartość verbatim); katalogi w
   `ast.hhhop` obeszły to enumami, ale enum to zbiór nazw, nie wartość (lista
@@ -516,7 +623,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   (`Declaration.value` verbatim + `parsedValue`?), diagnostyka `malformedConst`
   przy błędnym JSON, walidacja typu w linterze, tree-sitter (injection JSON).
   Po decyzji: §5.5, `parseBinding`, `ast.hhhop`, linter, fixtures.
-- [ ] **Luka 5 z `parser.hhhop` (wolne funkcje)** — problem: `fn`/`op` istnieją
+- [x] (2026-08-16) **Wpisane do spec**: rodzaj `utility` (kontener czystych
+  funkcji, bez `state`/`prop`/`init`/`deinit`) + `stdlib` bez deklaracji
+  (`call stdlib.foo()` zawsze legalne, zawartość wg reference lang, wyjątki
+  nieznane) — tabela §8 i akapity pod nią. Tooling i przepisanie lab — później.
+  Oryginalny punkt:
+  **Luka 5 z `parser.hhhop` (wolne funkcje)** — problem: `fn`/`op` istnieją
   tylko jako członkowie komponentu; utility bez stanu (`splitTopLevel` w
   `parser.hhhop`, `randomBetween` w take4) nie ma domu. Obejście `static fn` w
   klasie-gospodarzu daje fałszywą zależność w `uses:` (HeaderParser zależy od
@@ -540,7 +652,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   §11.2, §13 (`call` do `stdlib`), linter (`callWithoutUses`, `unknownTarget`),
   `ast.hhhop`, przepisanie `splitTopLevel` do `module TypeText` (lub podobnie)
   w `parser.hhhop`, take4 (`randomBetween`), fixtures.
-- [ ] **Jeszcze jeden rodzaj komponentu: `external` (external module) lub podobnie**
+- [x] (2026-08-16) **Wpisane do spec: `external` w tabeli §8** — deklaracja
+  wymagana (jawna lista zależności zewnętrznych), członkowie opcjonalni
+  i częściowi, wyjątki nieznane (`on error` dozwolony, niewymagany); skala
+  źródeł project → stdlib → external w §8; kryterium katalogu rozszerzone
+  o „źródło" (konsumuje część B.3/B.2 z Appendix B). Składnia wersji pakietu —
+  nierozstrzygnięta, w razie potrzeby proza/`NT`. Oryginalny punkt:
+  **Jeszcze jeden rodzaj komponentu: `external` (external module) lub podobnie**
   (właściciel, 2026-08-15) — moduły spoza projektu i spoza języka, np. pakiety
   z npm. Różnica względem `stdlib`: dla modułów **języka/środowiska** (np. `crypto`
   z Node) kiedyś można pokusić się o gotowe specyfikacje biblioteczne w hhhop
@@ -560,7 +678,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   nieznane → `on error` dozwolony. Powiązane: rodzaje w §8 (`service`,
   utility, `stdlib`, `external` — tabela do przebudowy wg kryterium „model
   wywołania i źródło”), luka 5.
-- [ ] **Luka 6 z `parser.hhhop` (nullable returns)** — problem: „brak wartości” ma
+- [x] (2026-08-16) **Wpisane do spec: `T?` (§5.8)** — postfix na typie wszędzie
+  (return, state/prop, param, pole struct — ujednolicone na `name T?`, generyki);
+  semantyka „brak to nie błąd"; zakaz `| null`/`| undefined` w typach;
+  mapowanie w §21.1. Diagnostyki i tooling (`parsePostfix`, przepisanie lab) —
+  później. Oryginalny punkt:
+  **Luka 6 z `parser.hhhop` (nullable returns)** — problem: „brak wartości” ma
   składnię tylko dla pola struktury (`wrapAsGift? bool`, §5.4); w typie
   zwracanym, `state`/`prop` i parametrze trzeba pisać unię z literałem języka
   referencyjnego (`-> MemberHeader | null`, `state phase BlinkPhase | null`,
@@ -588,7 +711,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   §5.4 → nowy §5.x „optional values”, `TypeExpressionParser.parsePostfix`
   (`?` obok `[]`), `TypeNodeKind.optional` w `ast.hhhop`, linter, tree-sitter,
   przepisanie `| null` w `lab/hhhop/parser.hhhop` i take4, fixtures.
-- [ ] **Luka 7 z `parser.hhhop` (precedencja `|` vs `->`)** — problem: §5.2 (unia
+- [ ] **(2026-08-16: w dużej mierze skonsumowana przez `on fail`** — `Result`
+  zniknął z nagłówków, `|` po `on fail` jednoznaczne; zostaje przypadek typu
+  funkcyjnego w polu/stanie, jak niżej — rozstrzygnąć przy toolingu.)
+  **Luka 7 z `parser.hhhop` (precedencja `|` vs `->`)** — problem: §5.2 (unia
   „anywhere a type name may be used”) i §4 (`fn() -> T`) nie mówią, jak się
   składają; `state dismissHandler fn() -> void | undefined` (take4:344) czyta się
   jako A: `fn() -> (void | undefined)` albo B: `(fn() -> void) | undefined` — autor
@@ -618,7 +744,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   Po decyzji: §5.2, `parser.hhhop` (`PrecedenceRule` → ratyfikowana), luka 7
   zamknięta, poprawić take4:344 na `(fn() -> void) | undefined` lub `?` przy
   nazwie, fixtures.
-- [ ] **Luka 8 z `parser.hhhop` (`//` w prozie)** — problem: §3.2 „`//` starts a
+- [x] (2026-08-16) **Domknięta w §3.2**: w linii prozy `//` dosłowne, komentarz
+  tylko poza prozą; fence chroni wszystko (reguły zawieszone). Tooling
+  (`splitComment`) do wyrównania. Oryginalny punkt:
+  **Luka 8 z `parser.hhhop` (`//` w prozie)** — problem: §3.2 „`//` starts a
   comment” bezwarunkowo, więc `~ see http://example.com` → `~ see http:`; to samo
   dla ścieżek `//server/share`, operatora `//` we fence, regexpa `/https?:\/\//`,
   `const BASE_URL string = 'http://…'`. Implementacja (`splitComment`) poszła
@@ -647,7 +776,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   `lexer.hhhop` `#CommentIsDoubleSlash` do przepisania (przykład z `http:` z
   „known limitation” staje się testem pozytywnym), `lexer.mts` + testy,
   tree-sitter (regułka komentarza), luka 8 zamknięta.
-- [ ] **Luka 10 z `parser.hhhop` (forma „tylko typ” parametru) — decyzja właściciela
+- [x] (2026-08-16) **Wpisane do spec**: §11.2 — trzy formy, pojedyncze słowo w
+  nawiasie = zawsze nazwa, „tylko typ” legalne tylko w typach funkcyjnych;
+  uzasadnienie wielkiej litery w §5 skorygowane. Tooling (`HeaderParser`)
+  do wyrównania. Oryginalny punkt:
+  **Luka 10 z `parser.hhhop` (forma „tylko typ” parametru) — decyzja właściciela
   (2026-08-15): wariant 4 „zawsze słownik”** — w nagłówku `op`/`fn`/`when`/
   `constructor`/`init` **pojedyncze słowo w nawiasie to zawsze nazwa** (forma 2,
   typ ze słownika `param` §5.6); forma 3 „tylko typ” (`fn noop3(ItemAmount)`)
@@ -672,7 +805,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   literę), spec Appendix A (`noop3` do usunięcia), fixtures, tree-sitter,
   luka 10 zamknięta. Powiązane: punkt o konwencji „typy z wielkiej” traci
   argument z luki 10 (zostaje czysto stylistyczny, strict).
-- [ ] **Luka 11 z `parser.hhhop` (zasięg słownika `param` między plikami)** —
+- [x] (2026-08-16) **Wpisane do spec: wariant 3** — zasięgi komponent → plik →
+  korpus (§5.6), własna przestrzeń nazw `param`, identyczne wpisy w wielu
+  plikach = dozwolona redundancja, dwuznaczność = błąd na użyciu; §2 dostał
+  zdanie „plik znaczący tylko dla słownika param". Tooling (resolver,
+  `duplicateDeclaration`, fixtures) — później. Oryginalny punkt:
+  **Luka 11 z `parser.hhhop` (zasięg słownika `param` między plikami)** —
   problem: §2 czyta cały katalog jako jedną specyfikację bez importów, §5.6 mówi
   „module-level dictionary”, ale *module* nie jest zdefiniowany (plik? katalog?
   korpus?). Nieokreślone: (1) czy słownik jest współdzielony — `lexer.hhhop`
@@ -745,7 +883,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   przepisanie 19 linii `effects: ~ may report …` w `parser.hhhop` na
   `guarantees semi-purity` (część helperów jest już `purity` — sprawdzić, czy
   słusznie), take4 (operacje z logowaniem), fixtures, luka 12 zamknięta.
-- [ ] **Nowy feature: sekcja `logs:`** (właściciel, 2026-08-15) — opisuje **biznesowe
+- [x] (2026-08-16) **Wpisane do spec: §12.11 `logs:`** — proza, poziom op
+  i komponentowy, pusta sekcja = „musi być zalogowane"; `logs:`+`purity` =
+  sprzeczność, naturalna para z `semi-purity` (też wpisana: §12.2/§12.3/§18).
+  Obniżanie severity reguły §12.3 przy `logs:` — czeka na poziomy raportowania.
+  Oryginalny punkt:
+  **Nowy feature: sekcja `logs:`** (właściciel, 2026-08-15) — opisuje **biznesowe
   wymogi logowania** operacji: co ma zostać zalogowane, kiedy (sukces/porażka/
   próba), na jakim poziomie, jakie pola (np. `~ on success: info, userId and
   cartId`, `~ on TooMuch: warning with requested amount`); to kontrakt dla
@@ -786,7 +929,8 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   `leading`, `DiagnosticSink` dedupe po (code, span, message). Nie poprawione po cichu.
 - [ ] `hhhop dump` pomija `Document.lines` (warstwa bezstratna), żeby JSON był
   strawny — dodać `--lines`, gdy będzie potrzebne narzędziom.
-- [ ] **Review markers (`>:` `>+` `>-` `>~` `>?` `>!`)** — tryb recenzji inline:
+- [ ] **(Odłożone na czas nieoznaczony — decyzja właściciela 2026-08-16.)**
+  **Review markers (`>:` `>+` `>-` `>~` `>?` `>!`)** — tryb recenzji inline:
   recenzent duplikuje linię pod oryginałem z prefiksem i edytuje; tooling robi
   diff AST obu linii, stosuje mechaniczne (rename/retype/parametry z propagacją
   po całym katalogu), resztę oznacza `>!` dla AI/autora. Decyzje z sesji
@@ -794,6 +938,161 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   pytania z rundy rozstrzygnięte, nowe z implementacji wracają tutaj). Po
   akceptacji: parser (nowy rodzaj linii), linter (dwa widoki), `hhhop apply` /
   `--dry-run` / `hhhop review`, ewentualnie odsyłacz w spec v1 §19.
+- [x] (2026-08-16) **Zrealizowane szerzej niż planowano**: rodzina placeholderów
+  w §3.6 — `TBD` / `IMPL` / `IDC` / `IDK` / `PICK` / `REF` / `NT`, wszystkie
+  (poza `NT`) pozycyjne i mogące zastąpić dowolny element; project phase w §22.
+  Oryginalny punkt: **Decyzja właściciela (2026-08-15): drugi marker obok `TBD` — decyzja należy
+  do implementującego** (robocza nazwa `IMPL`). Potrzeba: autor nie chce
+  rozstrzygać szczegółu, który nie ma znaczenia dla kontraktu (np. kształt
+  struktury danych użytkownika), ale nie jest to „jeszcze nieustalone” jak przy
+  `TBD` — spec jest w tym miejscu **kompletny**, decyzja jest świadomie
+  delegowana. Trzy wymagania właściciela:
+  (1) semantyka jak `TBD` pozycyjnie (typ zwracany, typ pola/parametru, typ
+  bazowy `type X`, wartość domyślna po `=`, `on error -> …`, proza) i tak samo
+  nigdy nie jest diagnostyką;
+  (2) marker **może nieść tag**; każde wystąpienie z tym samym tagiem to **ta
+  sama decyzja** (jeden wybór, wiele miejsc: `op load(id UserId) -> IMPL.UserData`
+  i `op save(data IMPL.UserData) -> void` → jeden typ). Bez tagu — każde
+  wystąpienie jest niezależną decyzją. Zasięg tagu = cała specyfikacja (katalog,
+  §2), jak nazw typów;
+  (3) **praca implementującego musi być kompletna** — marker deleguje wybór, nie
+  pracę: jeśli implementujący wybierze typ, którego spec nie deklaruje, sam go w
+  całości definiuje (pola, walidacja, konstrukcja); `on error -> IMPL` znaczy
+  „obsłuż błąd po swojemu”, nie „możesz zostawić dziurę”; wybór musi spełniać
+  wszystkie kontrakty wokół (`requires:`/`guarantees:`/proza odwołujące się do
+  tego miejsca).
+  Propozycja składni: słowo `IMPL` (nawiązanie do „implementation-defined” ze
+  standardu C/C++: implementacja wybiera **i dokumentuje** wybór — dokładnie ta
+  semantyka), tag po kropce: `IMPL.UserData` (`[A-Za-z_][A-Za-z0-9_]*`,
+  konwencja PascalCase). Kropka czyta się jednakowo we wszystkich pozycjach
+  (`-> IMPL.UserData`, `retries integer = IMPL.RetryCount`, `on error ->
+  IMPL.ErrorPolicy`, `~ ordering of results is IMPL.Ordering`) i ma dobry model
+  mentalny dla czytelnika TS: „element `UserData` z przestrzeni `IMPL`, czyli
+  dostarczany przez implementację”. Odrzucone: `IMPL#UserData` — `#` to etykieta
+  linii (§3.5), lexer zbiera `#Name` z całej linii, więc dwa markery w jednej
+  linii tracą przypisanie, a tagi wchodzą w przestrzeń nazw etykiet;
+  `IMPL<UserData>` — parsuje się bez zmian w `TypeExpressionParser`, ale
+  w pozycji wartości (`= IMPL<RetryCount>`) czyta się jak generyk; `IMPL(Tag)` —
+  czyta się jak wywołanie. Alternatywne słowa: `DEV`, `YOURS`, `OPEN` — słabsze
+  (mniej oczywiste / `OPEN` sugeruje nierozstrzygnięte = `TBD`).
+  Różnica `TBD` vs `IMPL` do zapisania w specu wprost: `TBD` = dług autora (spec
+  niekompletny, autor coś jeszcze winien), `IMPL` = spec kompletny, decyzja
+  przekazana; spec z samymi `IMPL` i zerem `TBD` jest gotowy do implementacji.
+  Ograniczenia decyzji autor pisze prozą obok (istniejące `~`, `requires:`,
+  `guarantees:`) — bez nowej konstrukcji na „opis tagu”; do rozważenia później,
+  czy potrzebna deklaracja tagu (`impl UserData` + proza z wymaganiami) — dziś
+  nie. Zapis decyzji implementującego **nie** wraca do specu (spec należy do
+  autora; autor może później „awansować” decyzję, zastępując `IMPL` konkretem —
+  to zwykła zmiana specu, ewentualnie przez review markers). Skutki:
+  (a) spec §3.7 obok §3.6 (+ różnica względem `TBD`, zasada kompletności, tag),
+  §18 „tooling metadata”: inwentarz `IMPL` **osobno** od inwentarza `TBD`,
+  grupowany po tagu (nietagowane osobno, po jednym) — to gotowa checklista
+  decyzji dla implementującego, którą powinien odhaczyć/udokumentować;
+  (b) `tooling/hhhop-cli`: `TypeExpressionParser.parse` — kind `impl` z polem
+  `tag?` (jak `tbd`), `HeaderParser` lista wbudowanych, `parseParameter`/pola
+  (default `IMPL`/`IMPL.X` verbatim, klasyfikacja jak `TBD`), `steps` — akcja
+  `on error -> IMPL[.X]`, `report`/`format` — sekcja „IMPL inventory (N tags,
+  M untagged)”, komunikaty w rodzaju „use TBD if unknown” → „use TBD if unknown,
+  IMPL if the implementer decides”; linter: nowa reguła (strict, notice) — jeden
+  tag użyty w różnych rodzajach pozycji (typ vs wartość vs `on error`) to
+  prawdopodobnie pomyłka (jedna decyzja nie może być naraz typem i polityką
+  błędu); proza nie liczy się do sprawdzenia; tag użyty raz — bez diagnostyki
+  (nazwa i tak przydaje się w inwentarzu i w notatce implementującego);
+  (c) `tooling/tree-sitter-hhhop`: `builtin_constant` + `IMPL` z opcjonalnym
+  `.Tag` (osobny token, żeby highlight tagu był możliwy); (d) `lab/`: `ast.hhhop`
+  (kind `impl`, tag), `parser.hhhop` (obok linii o `TBD`), przejrzeć istniejące
+  `TBD` — kandydat na `IMPL`: take4 `op writeText(text string, options TBD) ->
+  TBD` (kształt opcji jest do decyzji implementującego, nie autora), pozostałe
+  `TBD` w take4 to raczej luka języka (domyślne wartości-wyrażenia) niż
+  delegacja; (e) `spec/hhhop-review.md` — bez zmian (recenzent może `>:` na
+  linii z `IMPL` jak na każdej innej). Otwarte: ostateczna nazwa słowa
+  (`IMPL`?), separator tagu (kropka?), czy `IMPL` na poziomie całej sekcji
+  (`steps: IMPL`) ma sens — raczej nie, bo brak `steps:` już to znaczy.
+- [x] (2026-08-16) **Wpisane do spec (§3.6)**: preferencja deklaracji nad
+  inline (`type X IMPL`, `const R integer = IMPL`), nominalność
+  i nieprzezroczystość, przeniesienie restrykcji §8.1 na decyzję, unie
+  z placeholderem, otwarty `struct` (placeholder jako ostatnia linia pól).
+  Zostaje obserwacja (a): „zdefiniowane gdzie indziej" — trzecie znaczenie
+  (ani TBD, ani IMPL) — rozważyć przy `external`. Inwentarz/`report` —
+  tooling, później. Oryginalny punkt:
+  **Case study właściciela (2026-08-15) do `IMPL`: typ deklarowany jako `IMPL`** —
+  `type UserData IMPL`: kształtu nie ma, ale nazwą można się już posługiwać
+  wszędzie tam, gdzie wolno użyć typu (`op load(id UserId) -> UserData`,
+  `op save(data UserData) -> void`, pole `user UserData` w `struct Session`).
+  Uzupełnia punkt wyżej i **przesuwa akcent**: gdy delegowana decyzja jest
+  typem, jej nazwą powinna być zwykła deklaracja `type X IMPL`, nie tag inline
+  `IMPL.X` — deklaracja daje nazwę w przestrzeni typów specu (referencje
+  przechodzą przez `referenced type not declared`, §5), jedno miejsce na
+  wymagania wobec kształtu i naturalny punkt w inwentarzu. Analogicznie dla
+  wartości: `const RETRIES integer = IMPL` (§5.5) zamiast `= IMPL.RetryCount`
+  w kilku parametrach. Zasada do zapisania w §3.7: „jeśli język ma deklarację
+  dla rodzaju decyzji (typ → `type`, wartość → `const`), nazwij decyzję
+  deklaracją; tag inline zostaje dla pozycji bez deklaracji (`on error ->
+  IMPL.Retry`, proza) i jednorazówek”. Wniosek uboczny: tag jest fallbackiem,
+  nie głównym mechanizmem — zostawić (tani, potrzebny dla polityk błędów), ale
+  spec ma pokazywać najpierw formę deklaracyjną. Doprecyzowania:
+  (1) `type X IMPL` jest **nominalny i nieprzezroczysty**: spec nie zna
+  składowych, więc nie może ich adresować formalnie (`data.id` w `steps:` to
+  proza, jak dziś §13); dwa typy `type A IMPL` / `type B IMPL` to dwie osobne
+  decyzje, nawet gdyby implementujący wybrał ten sam kształt;
+  (2) wymagania wobec kształtu autor pisze **w liniach ograniczeń pod deklaracją**
+  (§5.1 — dziś `minLen`/`max`; dla `IMPL` proza `~ carries a stable id usable
+  as Map key`, `~ JSON-serializable`), plus zwykłe kontrakty operacji, które
+  typ przyjmują/zwracają — implementujący musi je wszystkie spełnić (zasada
+  kompletności z punktu wyżej);
+  (3) `api` (§8.1, „proste typy”): parametr/wynik typu `type X IMPL` w `api op`
+  nie jest błędem (jak `TBD` w `rulesContracts.isPrimitiveLike`), ale
+  ograniczenie **przechodzi na decyzję** — wybrany kształt musi być
+  serializowalny/prosty; inwentarz `IMPL` powinien to oznaczyć przy typie
+  („used by api op X — §8.1 applies”);
+  (4) inwentarz w `report`: dla `type X IMPL` jeden wpis z deklaracją + lista
+  miejsc użycia (promień rażenia decyzji), dla tagów inline — grupowanie po tagu
+  jak w punkcie wyżej;
+  (5) `type X IMPL` w bazie typu parsuje się bez zmian (`type <Name> <base>`,
+  `TypeExpressionParser` — kind `impl` obok `tbd`); `deferred`/unie z `IMPL`
+  (`type R IMPL | null`) — dopuścić jak dla każdego typu, znaczenie: „część
+  kształtu delegowana”.
+  Obserwacje z tej okazji: (a) take4 `type WindowBorder TBD // defined by the
+  Window spec, out of scope here` to **trzecie** znaczenie, nie `TBD` (autor
+  nic nie jest winien) i nie `IMPL` (implementujący nie decyduje — decyduje inny
+  spec): „zdefiniowane gdzie indziej / zewnętrznie” — łączy się z pomysłem
+  komponentu `external` (punkt wyżej w Todo); rozważyć trzeci marker lub
+  `external type WindowBorder`, żeby `TBD` przestało być workiem na wszystko;
+  (b) następny naturalny case: **struktura częściowo znana** — autor wie, że
+  `UserData` ma mieć `id UserId`, resztę deleguje: `struct UserData` z polami +
+  linia `IMPL` na końcu („dalsze pola implementation-defined”, struct otwarty);
+  dziś nie do wyrażenia; zapisać jako pomysł, decyzja po praktyce.
+- [ ] **`hhhop compile` — kompilat specu produktu do jednego dokumentu-promptu**
+  (właściciel, 2026-08-16). Docelowy workflow: autor pisze spec produktu w hhhop;
+  przed przekazaniem AI-implementatorowi spec jest „kompilowana” do **jednego
+  kompletnego dokumentu** (Markdown), w oparciu o spec języka — AI dostaje tylko
+  kompilat, bez osobnej specyfikacji hhhop. Ustalenia z sesji: (1) **kompilacja
+  w 100% deterministyczna (tooling, bez LLM)** — żadna treść normatywna nie
+  przechodzi przez LLM w drodze do implementatora; ewentualna warstwa LLM
+  (streszczenie, narracja) tylko nienormatywna, wyraźnie oznaczona — a pewnie
+  zbędna, bo implementator sam jest LLM-em; (2) zawartość kompilatu:
+  **preambuła on-demand** (objaśnienia tylko konstrukcji użytych w dokumencie,
+  szablony z `spec/hhhop-spec-v1-ai.md`), słownik `param` rozwinięty w miejscu
+  użycia, proza autora **verbatim** (bez parafrazy), moc wiążąca wprost
+  (MUST/SHOULD zamiast nazw sekcji), sekcje **derived** oddzielone i oznaczone
+  (graf `call`, efektywne `throws:`/`emits:`/`uses:`, inwentarz TBD/placeholderów,
+  spójność deklaracji z krokami) — rozwiązuje konflikt z punktu „DUŻE: wymogi
+  duplikacji” (autor pisze raz/DRY, implementator czyta redundantnie), załączniki
+  źródłowe wklejone ze statusem (normatywny/przykład); (3) **bramka jakości**:
+  kompilacja odmawia przy diagnostykach error, warningi/TBD wypisane w nagłówku
+  kompilatu; (4) kompilat jest artefaktem pochodnym (źródłem prawdy plik .hhhop),
+  powtarzalnym i diffowalnym — można wersjonować obok specu; (5) **zasada
+  projektowa**: miejsce, którego nie da się skompilować mechanicznie, to sygnał
+  luki w języku (kandydat na konstrukcję albo decyzja „zostaje prozą verbatim”) —
+  warunki konieczne już zdecydowane: treść kontraktu w prozie, nie w `//`
+  (decyzja o komentarzach); formalne frazy dla częstych wzorców (`iterate`,
+  warianty `return`); (6) przećwiczone na `class Lexer` (`lexer.hhhop`) — jedyne
+  miejsca osądu: treść w komentarzach (usuwalne po decyzji o `//`), pętla-jako-
+  -proza (usuwalne po `iterate`), wiązanie `requires` z parametrem przez
+  identifier capture (bezpieczniej nie scalać). Skutki: nowa komenda w
+  `hhhop-cli` (`compile`, albo rozwinięcie `context`), relacja do
+  `dump`/`report`/`context` do ustalenia, aktualizacja `spec/hhhop-spec-v1-ai.md`
+  jako źródła szablonów preambuły, §22 (workflow) o krok kompilacji.
 
 ## Pomysły
 
