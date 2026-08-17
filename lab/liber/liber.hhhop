@@ -1,0 +1,778 @@
+reference lang TypeScript
+
+// =====================================================================
+// Liber — specification in hhhop v1
+// Written from the implementation at version 7.27.0; where the code and
+// this spec disagree, the code is currently the source of truth.
+// =====================================================================
+
+~ Liber is the generic document/relation engine of the VCC Studio ecosystem:
+~ CRUD on JSON documents over NUC (JSON-RPC 2.0 + Feature Flow), configurable
+~ storage engines, relation management, and per-dataset data shaping
+~ (views / patches / filters). A foundation to build a CRM on, not a CRM itself.
+
+// ===== constants =====
+
+const MAX_EMBED_LEVEL integer = 3
+const MAX_EMBED_CONCURRENCY integer = 8
+const DEFAULT_LIST_LIMIT integer = 50
+const MAX_LIST_LIMIT integer = 500
+
+// ===== domain types =====
+
+type NamespaceName string
+	nonEmpty
+
+type DatasetName string
+	nonEmpty
+
+type DocumentUid string
+	nonEmpty
+	~ begins with the owning dataset's configured uidPrefix
+
+struct DocumentPointer
+	namespace NamespaceName
+	dataset DatasetName
+	document DocumentUid
+
+struct DatasetPointer
+	namespace NamespaceName
+	dataset DatasetName
+
+type Document Record<string, unknown>
+	~ the raw JSON body of a document; schema per dataset, absent schema means any JSON
+
+struct DocumentData
+	document Document
+	meta object
+	relations Relation[]?
+		~ present only on the top level of a read; an embedded leaf carries no relations
+
+struct Relation
+	name string
+	pointer DocumentPointer
+	related DocumentData?
+		~ the far document, embedded on read; absent when embedLevel is exhausted
+		~ or when the document already appeared once in this read (visited set)
+
+enum OnDeletePolicy string
+	restrict
+	cascade
+	detach
+
+enum Cardinality string
+	oneToOne
+	oneToMany
+	manyToOne
+	manyToMany
+
+type PageLimit integer
+	min 1
+	max 500
+
+type PageOffset integer
+	min 0
+
+type Version integer
+	min 1
+
+// module-level parameter dictionary — names shared across the whole api surface
+param namespace NamespaceName
+param dataset DatasetName
+param document DocumentUid
+param relation string
+param relatedDocument DocumentUid
+param limit PageLimit
+param offset PageOffset
+param expectedVersion Version
+
+// ===== errors =====
+
+error DocumentNotFoundError
+	~ the addressed document does not exist in its dataset
+
+error DocumentExistsError
+	~ a create collided with an existing uid
+
+error OperationRejectedError
+	~ a named operation's validateBefore guard refused: document state does not
+	~ permit the operation (business-rule rejection, 4xx-style); distinct from a
+	~ mentat transport failure, which is a system error and propagates as-is
+
+error ParamsValidationError
+	~ caller-provided parameters fail their declared schema (missing required
+	~ parameter, wrong scalar type); shared by named queries and operations
+
+error RelationConstraintError
+	~ a write would break relation integrity: deleting a document still referenced
+	~ by a restrict relation, violating declared cardinality, creating a document
+	~ without its requiredRelations, or removing the last required relation instance
+
+error ConfigurationError
+	~ raised at boot when configuration holds an unresolvable reference; every
+	~ problem found is collected before raising, so the message lists all at once;
+	~ fatal by design — a bad reference must not surface on the first request needing it
+
+error StaleWriteError
+	~ optimistic-concurrency loss: the document exists but its stored version moved
+	~ past the caller's expectedVersion; never raised when expectedVersion is omitted
+
+error DocumentValidationError
+	~ the document body violates the dataset's JSON Schema, a dictionaryFields
+	~ binding, or the documentValidator mentat hook returned false (400-style)
+
+error QueryNotFoundError
+	~ the named query is not declared in configuration; never papered over with
+	~ an empty result
+
+error DictionaryNotFoundError
+	~ the named dictionary is not declared; deliberately not an empty dictionary —
+	~ a client caches what it is given, so emptiness would be cached as truth
+
+// ===== messaging =====
+
+bus Neuron
+	// Valkey PUB/SUB behind @mastertelecom/l2-neuron
+
+channel documentEvents Envelope over Neuron
+	// sys.evnt.liber.document.{created,updated,patched,deleted,operation}
+channel relationEvents Envelope over Neuron
+	// sys.evnt.liber.relation.{created,deleted}
+
+struct Envelope
+	channel string
+	IMPL
+
+struct DocumentEventData
+	namespace NamespaceName
+	dataset DatasetName
+	document DocumentUid
+	operation string
+		~ the write's semantics: create / update / patch / delete, or a named
+		~ operation's name — named operations all share the operation channel
+	resultingVersion Version?
+		~ absent when no version survives the write (delete)
+	payload unknown?
+		~ the requested patch or operation params; not a before/after diff
+	actor string?
+		~ null until Fernir authorization is wired in
+	document_data Document?
+		~ the raw body after the write, or the last read state before a delete;
+		~ no view applied, nothing redacted — the bus carries no auth context
+
+struct RelationEventData
+	namespace NamespaceName
+	dataset DatasetName
+	document DocumentUid
+	relation string
+	relatedDocument DocumentUid
+	actor string?
+
+event DocumentCreated DocumentEventData via documentEvents
+event DocumentUpdated DocumentEventData via documentEvents
+event DocumentPatched DocumentEventData via documentEvents
+event DocumentDeleted DocumentEventData via documentEvents
+event DocumentOperation DocumentEventData via documentEvents
+event RelationCreated RelationEventData via relationEvents
+event RelationDeleted RelationEventData via relationEvents
+
+// ===== external dependencies =====
+
+external NucApiHandler
+	~ @mastertelecom/l1-nuc — transport; delivers feature calls to LiberFlow
+
+external MentatClient
+	~ @mastertelecom/mentat-client — external validation hooks
+	op exec(name string, payload object) -> deferred bool
+
+external SignpostConfigProvider
+	~ @mastertelecom/signpost-client — configuration source read at boot
+
+external MariaDb
+	~ @mastertelecom/s3-maria — shared MariaDB access module
+
+// =====================================================================
+// api surface — the NUC feature catalogue
+// =====================================================================
+
+api LiberNuc
+	~ Every feature is validated against its zod input schema (SchemaStep) before
+	~ dispatch. AuthStep is deliberately not wired in — Fernir dataset-level auth
+	~ is a future phase. Errors cross the boundary as NUC error responses, modeled
+	~ here as on fail.
+	uses: Liber
+
+	op Discover() -> object
+		guarantees semi-purity:
+			~ read-only; the catalogue is built once at boot
+		steps:
+			return Liber.discover()
+
+	op GetHealth() -> object
+		guarantees semi-purity
+		should:
+			~ report missing tables and datasets disabled for their lack,
+			~ cache stats (caches, relationCaches)
+
+	op GetDictionary(name string, knownVersion string?) -> object on fail DictionaryNotFoundError
+		guarantees semi-purity
+		steps:
+			if ~ knownVersion matches the dictionary's current version
+				return ```{ unchanged: true }```
+			return ~ full dictionary content: meta declaration and entries in configured order
+
+	op GetDocument(namespace, dataset, document, view string?, embedLevel integer?)
+			-> object on fail DocumentNotFoundError
+		guarantees semi-purity
+		steps:
+			~ clamp embedLevel into [0, MAX_EMBED_LEVEL]
+			return Liber.getDocument(...)
+				on DocumentNotFoundError -> fail with DocumentNotFoundError
+
+	op ListDocuments(namespace, dataset, filterData object?, view string?, filter string?, limit, offset) -> object
+		guarantees semi-purity:
+			~ result carries the page and the total count of matching documents
+		steps:
+			~ clamp limit into [1, MAX_LIST_LIMIT], default DEFAULT_LIST_LIMIT; floor offset at 0
+			return Liber.listDocuments(...)
+
+	op Query(query string, queryParams object?, limit, offset)
+			-> object on fail QueryNotFoundError | ParamsValidationError
+		guarantees semi-purity
+		steps:
+			return Liber.runQuery(...)
+				on QueryNotFoundError -> fail with QueryNotFoundError
+				on ParamsValidationError -> fail with ParamsValidationError
+
+	op GetOperations(namespace, dataset) -> object[]
+		guarantees semi-purity
+
+	op GetQueries(namespace, dataset) -> object[]
+		guarantees semi-purity
+
+	op CreateAndPatch(namespace, dataset, data object, patch string)
+			-> object on fail DocumentValidationError | RelationConstraintError
+		effects:
+			~ creates a document; storage write is raw
+		emits: DocumentCreated
+		steps:
+			return Liber.patchDocument(~ with empty document uid meaning create)
+				on DocumentValidationError -> fail with DocumentValidationError
+				on RelationConstraintError -> fail with RelationConstraintError
+
+	op PatchDocument(namespace, dataset, document, data object, patch string, expectedVersion Version?)
+			-> object on fail DocumentNotFoundError | StaleWriteError | DocumentValidationError
+		effects:
+			~ updates the document through the named server-held patch
+		emits: DocumentPatched
+		steps:
+			return Liber.patchDocument(...)
+				on DocumentNotFoundError -> fail with DocumentNotFoundError
+				on StaleWriteError -> fail with StaleWriteError
+				on DocumentValidationError -> fail with DocumentValidationError
+
+	op InvokeOperation(namespace, dataset, document, operation string, data object?, dryRun bool?, expectedVersion Version?)
+			-> object on fail DocumentNotFoundError | OperationRejectedError | ParamsValidationError | StaleWriteError | DocumentValidationError
+		effects:
+			~ intent-level write: applies the operation's server-held patch;
+			~ dryRun validates and reports without writing
+		emits: DocumentOperation
+		steps:
+			return Liber.invokeOperation(...)
+				on DocumentNotFoundError -> fail with DocumentNotFoundError
+				on OperationRejectedError -> fail with OperationRejectedError
+				on ParamsValidationError -> fail with ParamsValidationError
+				on StaleWriteError -> fail with StaleWriteError
+				on DocumentValidationError -> fail with DocumentValidationError
+
+	op DeleteDocument(namespace, dataset, document) -> object on fail RelationConstraintError
+		guarantees idempotency:
+			~ deleting an absent document succeeds without effect
+		effects:
+			~ soft delete; applies each pointing relation's onDelete policy
+		emits: DocumentDeleted
+		steps:
+			return Liber.deleteDocumentCascading(...)
+				on RelationConstraintError -> fail with RelationConstraintError
+
+	op CreateRelation(namespace, dataset, document, relation, relatedDocument)
+			-> object on fail DocumentNotFoundError | RelationConstraintError
+		effects:
+			~ ties two documents by a named relation; direction detected from
+			~ the address, cardinality enforced
+		emits: RelationCreated
+		steps:
+			return Liber.createRelation(...)
+				on DocumentNotFoundError -> fail with DocumentNotFoundError
+				on RelationConstraintError -> fail with RelationConstraintError
+
+	op SetRelation(namespace, dataset, document, relation, relatedDocument)
+			-> object on fail DocumentNotFoundError | RelationConstraintError
+		effects:
+			~ repoints a relation capped at one; returns the predecessor; the
+			~ document is never observably without the relation (single UPDATE)
+		emits: RelationDeleted
+		emits: RelationCreated
+		steps:
+			return Liber.setRelation(...)
+				on DocumentNotFoundError -> fail with DocumentNotFoundError
+				on RelationConstraintError -> fail with RelationConstraintError
+
+	op DeleteRelation(namespace, dataset, document, relation, relatedDocument)
+			-> object on fail RelationConstraintError
+		guarantees idempotency:
+			~ removing an absent relation succeeds without effect
+		effects:
+			~ removes a single named relation between two documents; refuses the
+			~ last remaining instance of a relation required by requiredRelations
+		emits: RelationDeleted
+		steps:
+			return Liber.deleteRelation(...)
+				on RelationConstraintError -> fail with RelationConstraintError
+
+// =====================================================================
+// core
+// =====================================================================
+
+class Liber
+	~ Main orchestrator: manages datasets (namespace.dataset addressing),
+	~ coordinates storage engines and relation managers, resolves per-dataset
+	~ views / patches / filters, embeds related documents on read, publishes
+	~ lifecycle events, and builds the discovery catalogue.
+	uses: DataTransformer
+	uses: DataPatcher
+	uses: DocumentValidator
+	uses: DictionaryRegistry
+	uses: QueryPlanner
+	uses: MariaQueryEngine
+	uses: MentatClient
+
+	invariants:
+		#RawWrites storage writes are always raw — views shape reads, patches shape
+			the write's input, but what reaches the engine is the unshaped document
+		#EmbedOnce within one read, every document is embedded at most once; a second
+			occurrence stays a bare pointer (relations come back from both ends)
+		#EventsAfterLog every successful write publishes exactly one lifecycle event,
+			after its operation-log entry; delivery is best-effort — a publish failure
+			is logged and never fails the write; no outbox, no redelivery
+
+	init(configuration object)
+		~ reads configuration from SignpostConfigProvider; compiles document schemas,
+		~ validates semantic roles, derives viewResultShapes, compiles query plans
+		steps:
+			~ collect every unresolvable reference, then
+			if ~ any problem found -> throw ConfigurationError
+			call .verifyTables()
+
+	op discover() -> object
+		guarantees semi-purity
+		should:
+			~ namespaces/datasets with available view/patch/filter names, template,
+			~ uidPrefix, readOnly, relations with required flag per side; each view
+			~ carries resultShape; dictionaries listed with version, without entries;
+			~ queries listed globally with root, columns, params, per-row resultShape
+
+	op getDocument(pointer DocumentPointer, view string?, embedLevel integer?)
+			-> deferred DocumentData
+		throws: DocumentNotFoundError
+		guarantees semi-purity
+		steps:
+			call .assertDatasetTablesAvailable(pointer)
+			call .readWithEmbedded(pointer, embedLevel)
+			~ resolve view: caller-passed name wins, else dataset defaultView
+			call DataTransformer.transform(~ view over the raw document)
+			~ embedLevel 0 still reports relations — the document-plus-pointers request
+
+	op listDocuments(pointer DatasetPointer, filterData object?, view string?, filter string?, limit, offset)
+			-> deferred object
+		guarantees semi-purity
+		should:
+			~ resolve filter: caller name wins, else defaultFilter, else none;
+			~ engine compiles the filter template to a WHERE fragment; result is
+			~ the shaped page plus total
+
+	op patchDocument(pointer DocumentPointer, data object, patch string, expectedVersion Version?)
+			-> deferred DocumentData
+		throws: DocumentNotFoundError
+		throws: StaleWriteError
+		throws: DocumentValidationError
+		throws: RelationConstraintError
+		effects:
+			~ creates (empty document uid) or updates; write is raw (SEE.RawWrites)
+		steps:
+			~ resolve the named server-held patch — a patch has no default and is required;
+			~ its operations carry fixed paths, a caller supplies values, never paths
+			if ~ creating
+				call .assertRequiredRelations(~ the rel map of the patch input)
+					on RelationConstraintError -> fail with RelationConstraintError
+			call DataPatcher.apply(~ patch over template or stored document)
+			call DocumentValidator.assertDocumentBodyValid(~ schema, then dictionaryFields, then mentat hook)
+			~ persist through the dataset's engine; log operation; emit event
+		emits: DocumentCreated
+		emits: DocumentPatched
+
+	op invokeOperation(pointer DocumentPointer, operation string, data object?, dryRun bool?, expectedVersion Version?)
+			-> deferred DocumentData
+		throws: DocumentNotFoundError
+		throws: OperationRejectedError
+		throws: ParamsValidationError
+		throws: StaleWriteError
+		throws: DocumentValidationError
+		effects:
+			~ named intent-level write; validateBefore guard may refuse
+		emits: DocumentOperation
+
+	op deleteDocumentCascading(pointer DocumentPointer) -> deferred void
+		throws: RelationConstraintError
+		guarantees idempotency
+		effects:
+			~ soft delete; per pointing relation applies its OnDeletePolicy:
+			~ restrict refuses, cascade deletes the far document, detach drops the row
+			~ NOTE: onDelete detach bypasses requiredRelations of the far end —
+			~ nothing enforces restrict/cascade there yet (todo-round-two)
+		emits: DocumentDeleted
+
+	op createRelation(pointer DocumentPointer, relation, relatedDocument) -> deferred void
+		throws: DocumentNotFoundError
+		throws: RelationConstraintError
+		effects: ~ writes one relation row; evicts both ends of the relation cache
+		emits: RelationCreated
+
+	op setRelation(pointer DocumentPointer, relation, relatedDocument) -> deferred DocumentUid
+		~ returns the predecessor's uid
+		throws: DocumentNotFoundError
+		throws: RelationConstraintError
+		effects:
+			~ repoints a side capped at one; what makes a required capped relation
+			~ repointable at all — add/remove would deadlock between cardinality
+			~ and requiredness
+		emits: RelationDeleted
+		emits: RelationCreated
+
+	op deleteRelation(pointer DocumentPointer, relation, relatedDocument) -> deferred void
+		throws: RelationConstraintError
+		guarantees idempotency
+		effects:
+			~ removes the row; refuses the last remaining instance of a required
+			~ relation — from creation onwards this alone holds the requiredRelations
+			~ invariant, so the patch path is not re-checked
+		emits: RelationDeleted
+
+	op runQuery(query string, queryParams object?, limit, offset) -> deferred object
+		throws: QueryNotFoundError
+		throws: ParamsValidationError
+		guarantees semi-purity
+		steps:
+			return MariaQueryEngine.execute(~ the boot-compiled plan, bound values, page bounds)
+
+	fn readWithEmbedded(pointer DocumentPointer, embedLevel integer) -> deferred DocumentData
+		guarantees semi-purity
+		steps:
+			~ read the root document
+			call .embedRelated(...)
+
+	fn embedRelated(&data DocumentData, embedLevel integer) -> deferred void
+		guarantees semi-purity:
+			~ mutates only the passed envelope, never storage
+		steps:
+			~ maintain a visited set of pointers for the whole read (SEE.EmbedOnce)
+			~ gather relations only where something will be embedded — an embedded
+			~ leaf carries no relations
+			iterate over ~ far documents to embed, MAX_EMBED_CONCURRENCY reads at a time
+
+	fn resolveView(pointer DatasetPointer, view string?) -> object?
+		guarantees purity
+	fn resolvePatch(pointer DatasetPointer, patch string) -> object
+		guarantees purity
+	fn resolveFilter(pointer DatasetPointer, filter string?) -> object?
+		guarantees purity
+
+	fn assertRequiredRelations(pointer DatasetPointer, rel object?) -> void
+		throws: RelationConstraintError
+		guarantees purity:
+			~ pre-check before createDocument only — write-then-check-then-delete
+			~ would turn one rejected request into two writes plus an event no
+			~ subscriber can read as provisional
+
+	fn verifyTables() -> deferred void
+		guarantees semi-purity:
+			~ prints the ALTER TABLE for columns/indexes missing from existing
+			~ tables; applying DDL is manual, like all DDL here
+	fn assertDatasetTablesAvailable(pointer DatasetPointer) -> void
+		guarantees purity
+
+// ===== data shaping =====
+
+class DataTransformer
+	~ Applies views on read. A view is a transformation map plus an optional
+	~ display map producing _display (title mandatory; status carries the raw
+	~ dictionary key, never its label). The display map reads the SOURCE document,
+	~ not the shaped result — so a restricted view needs an equally restricted
+	~ display, or it leaks what its transformation cut out.
+	uses: none
+
+	op transform(document Document, view object) -> Document
+		guarantees purity:
+			~ _display is written onto a copy; notransform hands back the caller's
+			~ own object
+
+class DataPatcher
+	~ Applies named server-held patches on write. Operations carry fixed paths;
+	~ the caller supplies values, never paths — which is why _display can never
+	~ round-trip into storage and nothing needs to guard the write path.
+	uses: none
+
+	op apply(&document Document, patch object, data object) -> void
+		effects: ~ mutates the passed body in place
+
+class DocumentValidator
+	~ Enforces, in order: dataset JSON Schema (compiled at boot), dictionaryFields
+	~ bindings, then the documentValidator mentat hook.
+	uses: DictionaryRegistry
+	uses: MentatClient
+
+	op assertDocumentBodyValid(pointer DatasetPointer, document Document) -> deferred void
+		throws: DocumentValidationError
+		guarantees semi-purity
+
+class DictionaryRegistry
+	~ Static key → label + meta lookup tables, declared only in the global flat
+	~ dictionaries section. Not datasets, on purpose: no tables, no engine, no
+	~ relations, no events, no runtime edit path. Read at boot, held in memory for
+	~ the process's life — validation costs a Map.get, a client caches indefinitely.
+	uses: none
+
+	invariants:
+		~ version is a content hash over a canonical serialisation: key order
+		~ ignored, entry order significant; stable across restarts and instances
+
+	op getDictionary(name string, knownVersion string?) -> object
+		throws: DictionaryNotFoundError
+		guarantees purity
+
+	op validateDocument(pointer DatasetPointer, document Document) -> void
+		throws: DocumentValidationError
+		guarantees purity:
+			~ null / absent field / empty multiple list pass (requiredness belongs
+			~ to the schema); a deprecated entry still resolves for existing
+			~ documents but is refused on write
+
+// =====================================================================
+// storage
+// =====================================================================
+
+interface StorageEngine
+	op create(pointer DocumentPointer, document Document) -> deferred DocumentData
+	op read(pointer DocumentPointer) -> deferred DocumentData
+	op update(pointer DocumentPointer, document Document, expectedVersion Version?) -> deferred DocumentData
+	op delete(pointer DocumentPointer) -> deferred void
+	op list(pointer DatasetPointer, filter object?, limit, offset) -> deferred object
+	op getRequiredTables() -> string[]
+	op isReadOnly() -> bool
+
+class MariaLiberEngine implements StorageEngine
+	~ Owned, read-write MariaDB storage: documents in {space}_record. compileFilter
+	~ turns a filter template into a SQL WHERE fragment.
+	uses: MariaDb
+	uses: RecordCache
+
+	invariants:
+		~ indexedFields promotes scalar document fields to VIRTUAL generated columns,
+		~ indexed; a generated column is a pure function of data — no dual-write,
+		~ no drift, no backfill. Every expression stays TOTAL over arbitrary JSON
+		~ (MariaDB evaluates on write and on ALTER for every existing row); hence
+		~ the REGEXP guards, and hence datetime is a VARCHAR(19) of normalised ISO
+		~ text, not a DATETIME column. Arrays index as NULL.
+
+	fn compileFilter(filter object, filterData object?) -> string
+		guarantees purity:
+			~ addresses indexed fields by generated column instead of json_value,
+			~ so a filter over them uses an index
+
+class QSMasterEngine implements StorageEngine
+	~ QS Master integration: external data, read-only; excluded from the document
+	~ cache by simply not implementing it — its data is written elsewhere.
+	uses: MariaDb
+
+class RecordCache
+	~ Opt-in per engine (engineConfig.cache: maxEntries, maxBytes, ttlSeconds?);
+	~ absent means off. Lives in the engine because {space}_record is written in
+	~ three methods of one class, so "read fills, write evicts" stays a local
+	~ invariant. Stats land in HealthReport.caches.
+	uses: none
+
+	invariants:
+		#RawCache caches the raw stored JSON, never a parsed object — the read path
+			hangs relations off the envelope and DataPatcher mutates the body in
+			place; a shared object would be corrupted by both
+		#EvictAfterCommit writes evict after the statement commits, never before —
+			the await is where another request interleaves, and an early eviction
+			lets a read refill the cache with the state being replaced
+		#NoWriteBack a resolved load is never written back into the map, so a query
+			started before an eviction cannot resurrect what it dropped — which also
+			buys single-flight
+		#EpochGuard list reads fill under an epoch taken before the SELECT and
+			checked in put, so a page read before a write is refused after it; list
+			results themselves are not cached
+		~ "cache equals storage" assumes one Liber instance and no other writer;
+		~ with more, ttlSeconds stops being a backstop and becomes the only refresh
+
+	op get(key string) -> string?
+		guarantees semi-purity
+	op put(key string, raw string, epoch integer?) -> void
+		effects: ~ inserts unless refused by SEE.EpochGuard
+	op evict(key string) -> void
+		effects: ~ drops the entry
+	op stats() -> object
+		guarantees purity
+
+// =====================================================================
+// relations
+// =====================================================================
+
+class RelationManager
+	~ Abstract base. The relation cache lives here (buildCache / gather /
+	~ buildRelations): uid lists keyed by document pointer, rebuilt into relation
+	~ objects on every read — never handed out as held, because Liber replaces the
+	~ relation list in place while embedding. Stats land in
+	~ HealthReport.relationCaches.
+	uses: none
+
+	invariants:
+		~ a gathering restricted by relationNames bypasses the cache, so the
+		~ unimplemented name filtering cannot later be answered from an
+		~ unfiltered entry
+
+	op gather(pointer DocumentPointer, relationNames string[]?) -> deferred Relation[]
+		guarantees semi-purity
+	op createRelation(pointer DocumentPointer, relation, relatedDocument) -> deferred void
+		throws: RelationConstraintError
+		effects: ~ subclass-specific
+	op deleteRelation(pointer DocumentPointer, relation, relatedDocument) -> deferred void
+		effects: ~ subclass-specific
+	op setRelation(pointer DocumentPointer, relation, relatedDocument) -> deferred DocumentUid
+		throws: RelationConstraintError
+		effects: ~ subclass-specific
+	op detachRelations(pointer DocumentPointer) -> deferred void
+		effects: ~ subclass-specific
+	fn buildCache() -> void
+		effects: ~ initialises the cache when managerConfig.cache is set
+	fn buildRelations(uids DocumentUid[]) -> Relation[]
+		guarantees purity
+
+class BasicRelationManager extends RelationManager
+	~ Simple relation storage in
+	~ {space}_relation_{srcNs}_{srcDs}_{rel}_{tgtNs}_{tgtDs}; sides capped at one
+	~ are unique-keyed.
+	uses: MariaDb
+
+	invariants:
+		~ every row it holds is written through it, so a relation write evicts BOTH
+		~ ends — the row shows up in either side's gathering and only one is named
+		~ in the request; ttlSeconds is therefore a backstop and stays optional
+
+	op setRelation
+		steps:
+			~ rewrite the existing row with a single UPDATE, never delete-then-insert,
+			~ whose window would show a concurrent read exactly the unrelated state
+			~ the mechanism forbids
+			return ~ the predecessor's uid
+
+	op detachRelations
+		steps:
+			~ delete rows on both sides
+			~ clear the WHOLE cache — the deletes do not learn which far uids they removed
+
+class QSMasterRelationManager extends RelationManager
+	~ Virtual relation: a contact's phone matched against qsm_call_route.caller_id.
+	~ Liber never writes this database, so no eviction of its own can fire —
+	~ ttlSeconds is REQUIRED; an edited number lags by the TTL, exactly as the
+	~ external data itself does. The cache key is the document pointer while the
+	~ link is the phone number it carries.
+	uses: MariaDb
+
+	op gather
+		steps:
+			if ~ the document carries no phone number
+				return ~ empty, without a query — caller_id = '' would scan the call
+				~ table for a result empty by construction
+
+	op createRelation
+		should: ~ inherited as a no-op
+	op deleteRelation
+		should: ~ inherited as a no-op
+	op setRelation
+		steps:
+			~ refuse outright — this request has one purpose and silence would
+			~ report a move that never happened
+			throw RelationConstraintError
+
+// =====================================================================
+// queries
+// =====================================================================
+
+class QueryPlanner
+	~ Compiles the global queries section once at boot into SQL plans; every
+	~ declaration mistake fails the boot with ConfigurationError. Knows the
+	~ storage layout ON PURPOSE: composes {space}_record and relation table names
+	~ itself — a change to either layout must be followed here by hand. The flip
+	~ side is honest: a dataset off mariaLiber, a relation off
+	~ BasicRelationManager, or a self-relation fails the boot with a message
+	~ instead of joining wrong.
+	uses: none
+
+	invariants:
+		#CappedHops every hop enters its relation from a side capped at one
+			(exactly the sides BasicRelationManager unique-keys), so the JOIN cannot
+			multiply rows — limit/total stay truthful without DISTINCT
+		~ a hop whose near dataset lists the relation in requiredRelations compiles
+		~ to INNER JOIN (lossless by that dataset's own invariant); all others are
+		~ LEFT, their columns honestly NULL
+		~ an uncapped hop is legal only behind aggregates; plain reads, filter
+		~ references, hops out of it, and a second uncapped hop all fail the boot
+		~ aggregates without groupBy group implicitly by root document; explicit
+		~ groupBy makes rows groups — every plain column must be a key, and total
+		~ counts groups
+		~ the reserved terminal path alias.uid reads the record table's uid column,
+		~ at the price that a data.uid field is unaddressable
+		~ known gaps: no HAVING, no hops out of an uncapped alias, no nested
+		~ aggregates, no expressions in columns; single-database only
+
+	op compile(queries object) -> object
+		throws: ConfigurationError
+		guarantees purity
+
+class MariaQueryEngine
+	~ Executes boot-compiled plans: binds values and pages, nothing else. One
+	~ SELECT per page, so a row is a consistent snapshot and related fields are
+	~ filterable/sortable.
+	uses: MariaDb
+
+	op execute(plan object, values object?, limit, offset) -> deferred object
+		guarantees semi-purity:
+			~ aggregate of an empty set is NULL, count is 0
+
+// =====================================================================
+// application
+// =====================================================================
+
+app LiberService
+	~ Wires the modules: SignpostConfigProvider feeds configuration, NucApiHandler
+	~ ('liber') is the entry point, LiberFlowRunner validates (SchemaStep) and
+	~ dispatches each feature. Liber.eventBus is optional — wired without one,
+	~ Liber publishes nothing.
+	uses: LiberNuc
+	uses: Liber
+	uses: NucApiHandler
+	uses: SignpostConfigProvider
+
+	init()
+		steps:
+			~ load configuration
+			~ construct Liber — a ConfigurationError here is fatal by design
+			~ register the feature catalogue on NucApiHandler
+
+// out of scope of this spec, mirroring the implementation's intent:
+// - Fernir dataset-level authorization (future phase; AuthStep constructed, not wired)
+// - HAVING / nested aggregates / multi-database queries
+// - enforcing restrict/cascade on relations required at the far end (todo-round-two)
