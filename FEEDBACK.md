@@ -16,6 +16,13 @@ Typy: `brak` — nie dało się czegoś zapisać · `zgrzyt` — dało się, ale
 
 ## Wpisy
 
+- 2026-08-18 spec - nie ma możliwości oznaczenia klasy jako 'prywatnej/external/internal' - chodzi o budowanie publicznych nagłówków; jeżeli wybierzemy każdą klasę która ma op, może to nie być prawda
+- 2026-08-18 tooling - kompilacja całej spec tylko do publicznych nagłówków (tylko api i klasy/componenty z op) z selekcją informacji (np. requires, guarantees etc)
+- 2026-08-18 spec - diff wbudowany w spec; przykład: planujemy nowe zmiany i aktualizujemy spec; nowe rzeczy poprzedzamy markerami diffa, żeby wiedzieć co powstało a nie jest zaimplementowane; potem krok ackeptacji zmian/oznaczania, że zrobione
+- 2026-08-18 spec - tooling - matching spec z src code (czy kod ma coś więcej, czy czegoś w kodzie brakuje)
+- 2026-08-18 spec - zachęta do 1-2 zdania opisu dla op i fn i hlpr
+- 2026-08-18 spec - zachęta do łączenia throws: i emits: (itp) w formę onelinerów, chodć multiline są formalnie poprawne; odpuszczenie: dla onelinerów; 
+- 2026-08-18 spec - formalny sposób na dopisanie szczegółów parametru
 - 2026-08-17 bug-cli interpreter jako typ traktuje całą linię aż do końca - nie można więc 
   dodać prozy za typem
 - 2026-08-17 pomysł - do defaultowych typów dodać date
