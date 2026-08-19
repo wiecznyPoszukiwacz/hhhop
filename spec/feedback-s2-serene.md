@@ -1,5 +1,8 @@
 # hhhop — feedback z projektu s2-serene
 
+> Striage'owane do `lab/hhhop/TODO.md` / `spec/hhhop-gray-areas.md`
+> 2026-08-19; plik pozostaje jako notatka źródłowa sesji.
+
 Uwagi zebrane podczas pisania i iterowania specyfikacji `s2-serene/doc/architecture.hhhop`
 (biblioteka wyszukiwania: SearchManager + SearchEngine + Meilisearch) względem spec języka
 `hhhop-spec-v1.md`. Kolejność wg wagi: najpierw braki, które spowodowały realne problemy,

@@ -133,6 +133,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   z listą? Rekomendacja: zamknięta lista, dodawana punktowo (`logs:` teraz,
   `perf:`/`security:` gdy zajdzie potrzeba), bo `unknownSection` jest cenną
   diagnostyką literówek.
+  Praktyka zaczęła wymuszać: s2-serene §10 (2026-08-17) — complexity/latency
+  (`O(n)`, „p95 < 100 ms") wyłącznie prozą, §23 tematu nie wymienia;
+  potrzebna choć konwencja (nazwana gwarancja? sekcja `performance:`),
+  żeby autorzy pisali jednolicie.
 - [ ] **`call` obowiązkowe czy opcjonalne** (archiwum `uwagi-slowa-kluczowe.md`) —
   §13: linia bez `call` (`self.validateLimitedAmount(x)`) jest prozą, więc nie
   podlega §8.2 (`uses:`), `on X`, dziedziczeniu `throws:` ani `use`. Wobec
@@ -162,7 +166,9 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   wersji + CHANGELOG, fixtures per luka (brakujące pliki „powinno się parsować /
   powinno dać diagnostykę”); (3) `tooling/tree-sitter-hhhop` — słowa kluczowe
   (`view`, `&`, `iterate`, `must:`, `logs:`, `semi-purity`, `service`,
-  `external`, `use`, warianty `return`), fence wieloliniowy z tagiem (injection),
+  `external`, `use`, `hlpr`, `invariants:`, warianty `return` — braki
+  `must:`/`hlpr`/`invariants:` w podświetlaniu zgłosił też early-adopter
+  2026-08-17), fence wieloliniowy z tagiem (injection),
   komentarz po białym znaku — gramatyka strukturalna z external scannerem, gdy
   `Block`/`LogicalLine` z `ast.hhhop` się ustabilizują (Pomysły); (4) `lab/`
   — przepisać `parser.hhhop`/`lexer.hhhop`/`ast.hhhop`/take4/`first.hhhop` na
@@ -316,6 +322,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   odziedziczone. Ściśle wiąże się z poprzednim punktem (brak `on X` przy `call`
   = propagacja, gdy `fn` dziedziczy) — razem: brak `on X` w `fn` nie jest
   alarmem, tylko dziedziczy; w `op` — alarm albo jawne `throws:`.
+  Potwierdzenie zapotrzebowania z praktyki: early-adopter (2026-08-17)
+  zgłosił konieczność ręcznego przepisywania wszystkich `throws:` w górę
+  łańcucha wywołań — dokładnie ten koszt eliminuje wyliczanie efektywnego
+  `throws:` dla `fn`/`hlpr`; do zważenia przy (a), czy nie dotyka to też
+  `op` (tam kontrakt jawny = przepisywanie zostaje świadomie).
 - [x] (2026-08-16) **Sprawdzić, czy `via` i `over` w messagingu (§7) to dobre słowa i czy nie
   powinny mieć aliasów** (właściciel, 2026-08-15). **Rozstrzygnięte: zostają
   dwa różne słowa, bez aliasów** — rozróżnienie koduje poziom (`over` =
@@ -1110,9 +1121,450 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   `hhhop-cli` (`compile`, albo rozwinięcie `context`), relacja do
   `dump`/`report`/`context` do ustalenia, aktualizacja `spec/hhhop-spec-v1-ai.md`
   jako źródła szablonów preambuły, §22 (workflow) o krok kompilacji.
+- [ ] **Widoczność komponentu: private/internal vs public (feedback
+  early-adoptera, 2026-08-18)** — nie da się oznaczyć komponentu jako
+  „prywatnego"/internal; przy budowaniu publicznych nagłówków heurystyka
+  „publiczny = każdy komponent z `op`" bywa fałszywa (komponent wewnętrzny
+  produktu też ma `op`-y dla innych komponentów tego samego produktu).
+  Do zaprojektowania: marker widoczności na poziomie komponentu (modyfikator
+  w nagłówku? etykieta §3.5? sekcja?), relacja do intencji `op`/`fn` (§11.1 —
+  tam widoczność członka, tu komponentu) i tabeli rodzajów §8 (B.3 — kryterium
+  „model wywołania"). Konsument: kompilacja do publicznych nagłówków (punkt
+  `hhhop compile` wyżej i punkt o selekcji nagłówków niżej), `report`/`context`.
+- [ ] **Kompilacja do publicznych nagłówków (feedback early-adoptera,
+  2026-08-18)** — drugi wariant kompilatu obok `hhhop compile` (tamten: pełny
+  dokument dla implementatora; ten: publiczna powierzchnia dla
+  klienta/integratora): tylko `api` i komponenty publiczne — kryterium
+  „publiczny" z punktu o widoczności wyżej (do tego czasu heurystyka „ma
+  `op`", zgłoszona jako zawodna); selekcja informacji per członek — nagłówki
+  plus wybrane sekcje (`requires:`, `guarantees:`, `throws:`, …; które
+  dokładnie i czy konfigurowalne — do ustalenia). Skutki: nowa komenda albo
+  flaga (`hhhop compile --public`? rozwinięcie `context`?), zależność od
+  markera widoczności.
+- [ ] **Diff wbudowany w spec: markery „planowane / zaimplementowane"
+  (feedback early-adoptera, 2026-08-18)** — workflow: autor planuje zmiany
+  edytując spec, nowe fragmenty poprzedza markerami diffa, żeby było widać,
+  co już opisane, a jeszcze niezaimplementowane; potem krok akceptacji /
+  oznaczenia „zrobione" (marker znika albo zmienia stan). To oś „status
+  implementacji", komplementarna do markerów dojrzałości
+  `since`/`experimental`/`stable` (punkt wyżej w Todo) — rozważyć razem.
+  Kandydaci na mechanizm: etykiety §3.5 (`#Planned`?), placeholder-rodzina
+  §3.6, dedykowana składnia. Skutki: §22 (workflow — krok akceptacji),
+  relacja do §20.1 (additions policy patrzy na rozjazd z drugiej strony),
+  tooling (`report` — inwentarz fragmentów planowanych; wiąże się z punktem
+  o matchingu spec↔kod niżej).
+- [ ] **Matching spec ↔ kod źródłowy (feedback early-adoptera, 2026-08-18)** —
+  narzędzie porównujące spec z implementacją w obie strony: (a) czy kod ma
+  coś, czego nie ma w spec (mechaniczna weryfikacja additions policy §20.1);
+  (b) czy w kodzie brakuje czegoś, co spec deklaruje (niezaimplementowane —
+  łączy się z markerami „planowane/zrobione" z punktu wyżej). Otwarte: zakres
+  porównania (nagłówki komponentów/członków po nazwach? sygnatury? sekcje
+  kontraktu niesprawdzalne mechanicznie), jak czytać kod docelowy (parser
+  per język? `.d.ts`/refleksja? LLM poza rdzeniem — patrz zasada „kompilacja
+  bez LLM" w punkcie `hhhop compile`), format raportu rozjazdu. Skutki:
+  nowa komenda `hhhop-cli` (osobna od `report`?), §20.1/§22 ewentualnie
+  wzmianka o narzędziu.
+- [ ] **Zachęta do 1–2 zdań opisu dla `op`/`fn`/`hlpr` (feedback
+  early-adoptera, 2026-08-18)** — analogia do opisu komponentu (§8 ma już
+  „at most four sentences"; punkt o prozie komponentu wyżej): spec ma
+  zachęcać, by operacja miała krótki opis prozą (1–2 zdania) pod nagłówkiem.
+  Do zrobienia: zdanie zalecenia w §11.1 (albo przy §12 — przed sekcjami
+  kontraktu); sprawdzić, jak parser/`ast.hhhop` klasyfikuje prozę pod
+  nagłówkiem członka (pole opisu jak `description` komponentu vs zwykły
+  element ciała); linter: rada info/strict „operacja bez opisu" — spójnie
+  z „komponent bez opisu"; `dump`/`context`/kompilat pokazują opis przy
+  nagłówku.
+- [ ] **Zalecenie stylu: `throws:`/`emits:` (itp.) jako onelinery (feedback
+  early-adoptera, 2026-08-18)** — forma jednolinijkowa sekcji jest już
+  usankcjonowana jako reguła ogólna §12 (punkt w Zrobione, 2026-08-16);
+  feedback dodaje zachętę stylistyczną: krótkie sekcje wyliczeniowe
+  (`throws:`, `emits:`, `uses:`, …) pisać jako oneliner, choć multiline
+  pozostaje formalnie poprawne. W notatce także „odpuszczenie: dla
+  onelinerów" — sens do doprecyzowania z autorem (odpuszczenie dwukropka?
+  jakiejś diagnostyki?). Do zrobienia: zdanie zalecenia w §12, rada
+  lintera/formattera (strict/format: sekcja wyliczeniowa mieszcząca się
+  w jednej linii → oneliner) — spina się z odroczonym „formatter/strict"
+  z reguły ogólnej §12.
+- [ ] **Formalny sposób na szczegóły parametru (feedback early-adoptera,
+  2026-08-18)** — brakuje miejsca na doprecyzowanie parametru konkretnej
+  operacji: słownik `param` (§5.6) działa per nazwa w zasięgu
+  pliku/komponentu (nie per użycie), a w nagłówku (§11.2) nie ma gdzie
+  zmieścić prozy/ograniczeń — pokrewny bug-cli „typ zjada linię, proza za
+  typem niemożliwa" (punkt niżej). Kandydaci: sekcja pod operacją (wiersze
+  `<name> ~ proza`), proza inline w nagłówku po parametrze (wymaga
+  rozstrzygnięcia granicy typu), wpis `param` lokalny dla operacji
+  (eskalacja decyzji o `param` w komponencie — punkt wyżej w Todo).
+  Skutki po decyzji: §5.6/§11.2, `HeaderParser`, `ast.hhhop`, linter,
+  fixtures.
+- [ ] **Proza końcowa za typem w nagłówkach i polach (feedback
+  early-adoptera, 2026-08-17; zgłoszone jako bug-cli, reklasyfikowane)** —
+  parser traktuje wszystko do końca linii jako typ, więc `~ proza` za typem
+  (parametru, pola struct, typu zwracanego) jest niemożliwa. Zgodne ze spec:
+  §3.3 dopuszcza prozę inline tylko w pozycji warunku (§13) i w default
+  (`= ~ …`, §11.2) — czyli to luka języka, nie bug narzędzia. Do decyzji:
+  dopuścić końcowe `~ proza` w liniach nagłówków/pól (`~` kończy wyrażenie
+  typu — sprawdzić kolizje: proza zawierająca `~`? default z prozą + proza
+  końcowa?) — najprostszy kandydat na „szczegóły parametru inline" (punkt
+  wyżej, rozstrzygać razem); albo odrzucić i odesłać do sekcji/słownika
+  `param`. Skutki po decyzji: §3.3/§5.4/§11.2, `TypeExpressionParser`/
+  `HeaderParser`, `ast.hhhop` (pole na prozę), tree-sitter, fixtures.
+- [ ] **`date` w typach wspólnych (feedback early-adoptera, 2026-08-17,
+  pomysł)** — rozszerzyć listę „Common types" w §4 (`bool`, `integer`,
+  `float`, `string`, …) o typ daty/czasu, dostępny niezależnie od
+  `reference lang`. Do rozstrzygnięcia: nazwa i zakres (`date` — sama data?
+  data+czas? osobne `datetime`/`timestamp`?), semantyka względem języka
+  docelowego (TS ma `Date` — mapowanie w kompilacie?), relacja do
+  `string format iso8601` z katalogu ograniczeń §5.1 (kiedy typ, kiedy
+  ograniczenie). Skutki po decyzji: §4, linter (`undeclaredType` zna nowy
+  typ wbudowany), tree-sitter, fixtures.
+- [ ] **Konwencja plików `types`/`errors` + auto-move (feedback
+  early-adoptera, 2026-08-17)** — zalecane domyślne nazwy plików na
+  deklaracje `type`/`struct`/`enum` i na `error` (np. `types.hhhop`,
+  `errors.hhhop`); semantycznie nic się nie zmienia (§2 — korpus czytany
+  w całości), to konwencja ergonomiczna + komenda toolingu przenosząca
+  deklaracje do plików konwencyjnych (auto-move). Uwagi: przenosiny muszą
+  respektować trzy plikowe wyjątki §2 (`param` rozwiązywany per plik,
+  `ref`, `additions:` per plik — zmiana pliku może zmienić zasięg) i być
+  bezstratne (komentarze/proza/kolejność). Do rozstrzygnięcia: nazwy
+  konwencyjne, czy spec je zaleca (§2? §22?) czy to tylko tooling,
+  komenda (`hhhop fmt --organize`? osobna), zachowanie przy konflikcie
+  nazw plików. 
+  Potwierdzenie z praktyki: liber cz. 4 (2026-08-17) — spec silnika
+  naturalnie dzieli się na typy/errory/messaging/api/core/storage/
+  relacje/queries; jeden plik ~590 linii był na granicy czytelności,
+  model whole-directory (§2) sprawdziłby się dobrze.
+- [ ] **Plik główny korpusu (właściciel, 2026-08-19)** — jeden plik korpusu
+  jest z definicji plikiem głównym; w nim mieszkają dyrektywy
+  ogólnokorpusowe: `reference lang` (§4 — spec dziś nie mówi, gdzie
+  dyrektywa może stać ani co przy konflikcie między plikami), definicje
+  nazw plików konwencyjnych na errory/typy (punkt wyżej), w przyszłości
+  ewentualne kolejne dyrektywy (zarezerwowany `import`?). Do
+  rozstrzygnięcia: jak plik główny jest wyznaczany (stała nazwa
+  `main.hhhop`? obecność dyrektyw? plik z deklaracją `app` — §8 ma już
+  precedens „at most one `app` per corpus"), czy dyrektywy poza plikiem
+  głównym to błąd, relacja do §2 (model katalogowy „provisional").
+  Skutki po decyzji: §2/§4, parser (miejsce dyrektyw), linter
+  (dyrektywa poza plikiem głównym, konflikt), `report`/`context`.
+- [ ] **Raportowanie nieużywanych typów i errorów (feedback early-adoptera,
+  2026-08-17)** — deklaracja `type`/`struct`/`enum`/`error`, do której nic
+  w korpusie się nie odwołuje (pola, parametry, `throws:`/`on fail`,
+  payloady eventów, …), powinna być raportowana. Rodzina „martwych
+  deklaracji" — rozstrzygać razem z punktem o wyjątkach z `throws:`
+  niedotykanych w całym korpusie (wyżej, poziom ≥ notice). Otwarte:
+  linter (diagnostyka, poziom notice/info? strict?) czy `report`
+  (inwentarz); fałszywe alarmy dla typów publicznej powierzchni `api`
+  (istnieją dla klienta, w korpusie nieużywane — powiązane z markerem
+  widoczności komponentu, punkt wyżej). Skutki: linter/`report`
+  w `hhhop-cli`, §18.
+- [ ] **Dictionary: definicje słów używanych w prozie (feedback
+  early-adoptera, 2026-08-17)** — glosariusz terminów domenowych: słowo
+  („koszyk", „sesja", „span") zdefiniowane raz, a jego użycia w prozie
+  w całym korpusie odsyłają do definicji. Różnica względem §5.7 `ref`:
+  `ref` wymaga jawnego markera `REF.`/`NT.` w miejscu użycia — tu wiązanie
+  po samym słowie (jak „identifier capture in prose" §13, tylko dla
+  terminów zamiast identyfikatorów). Do rozstrzygnięcia: składnia
+  (rozszerzenie `ref`? osobna deklaracja `term`/`dict`?), zasięg (jak
+  §5.6: top-level = korpus, w komponencie = lokalny), dopasowanie
+  (odmiana? wielkość liter? tylko exact match?), tooling (kompilat
+  dołącza definicje użytych terminów, `context` je pokazuje, linter —
+  term zdefiniowany i nieużyty → rodzina „martwych deklaracji" wyżej).
+  Skutki po decyzji: nowa podsekcja §5.x, parser, `ast.hhhop`,
+  tree-sitter, fixtures.
+- [ ] **`tool` — rola zależności: czarnoskrzynkowy wykonawca spoza dziedziny
+  (feedback early-adoptera, 2026-08-17; interpretacja doprecyzowana przez
+  właściciela 2026-08-19)** — składowa klasy, która realizuje zadania na
+  zlecenie głównego obiektu całkowicie czarnoskrzynkowo, a zadania te nie
+  leżą w dziedzinie głównej klasy; klasa używa jej instrumentalnie, bez
+  rozumienia jej logiki (dobry przykład: store/baza danych).
+  Przeciwieństwo: zależność realizująca operacje domenowe ściśle powiązane
+  z działaniem klasy — kontrprzykład właściciela: klasa wydzielona przy
+  refaktorze rozrośniętej klasy (część jej funkcji przeniesiona do nowej
+  klasy i użyta przez kompozycję) to zdecydowanie NIE `tool`, choć
+  technicznie wygląda identycznie. Dla składowych `tool` od razu zaznaczyć
+  możliwość zarządzania ich lifecycle (główny obiekt tworzy/otwiera/
+  zamyka — jak połączenie do bazy; powiązanie z §10 `init`/`deinit`
+  i protokołem §12.10). Dziś `uses:`/`state` nie rozróżniają tych ról —
+  a dla czytelnika-implementatora to różnica w tym, co musi zrozumieć,
+  zanim tknie klasę. Do zaprojektowania: gdzie marker roli (adnotacja
+  przy wpisie `uses:`? deklarator składowej `tool db MySqlStore`?),
+  składnia deklaracji lifecycle, konsekwencje dla toolingu
+  (`context`/kompilat: zależności `tool` streszczone do nagłówków,
+  domenowe w całości; graf zależności §8.2 z wagami). Skutki po decyzji:
+  §8.2/§9 lub §12.9, §10, parser, `ast.hhhop`, linter, tree-sitter,
+  fixtures.
+- [ ] **Oznaczanie kompozycji (feedback early-adoptera, 2026-08-17)** —
+  jak opisać relację „komponent A posiada / jest zbudowany z B" (has-a):
+  dziś `uses:` wyraża zależność wywołań, `state b B` pole — bez semantyki
+  kompozycji (własność cyklu życia, wyłączność) dla toolingu i czytelnika.
+  Do rozważenia: sekcja (`composed of:`?), adnotacja przy `state`/`uses:`,
+  albo decyzja „proza wystarczy". Osobno od roli `tool` (punkt wyżej —
+  rozdzielone decyzją właściciela 2026-08-19); oba tematy dotykają grafu
+  zależności §8.2. Skutki po decyzji: §8.2/§9, parser, `ast.hhhop`,
+  linter, fixtures.
+- [ ] **Dependency injection — czy i jak wyrażać w spec (feedback
+  early-adoptera, 2026-08-17)** — `uses:` (§8.2) mówi, że komponent
+  zależy, ale nie skąd zależność przychodzi (parametr `init` §10?
+  kontener? fabryka? współdzielony singleton); `service` w §8 wspomina
+  DI tylko mimochodem („wired via DI"). Do rozstrzygnięcia pytanie
+  zasadnicze: czy sposób dostarczenia zależności to treść kontraktu
+  (składnia/konwencja w spec — np. zalecenie „zależności z `uses:`
+  przychodzą przez `init`"), czy decyzja implementatora (§21, profil
+  default) — a spec co najwyżej proza. Uwaga właściciela (2026-08-19):
+  określenie, że coś pochodzi z DI, jest ważną informacją dla
+  użytkownika komponentu — to argument za jawnym oznaczeniem w spec,
+  nie tylko w §21. Rozważać razem z rolą `tool` i kompozycją (dwa punkty
+  wyżej — wspólna oś: charakter i pochodzenie zależności). Skutki po
+  decyzji: §8.2/§10/§21, ewentualnie linter (spójność `uses:` ↔
+  parametry `init`).
+- [ ] **Reguły kolizji nazw §9.2 vs wzorzec fluent accessors (feedback
+  early-adoptera, 2026-08-16; zgłoszone jako bug-cli, reklasyfikowane —
+  linter wiernie egzekwuje spec)** — fluent API w stylu commandera
+  (`op name(name string) -> Self` obok stanu/prop `name`) masowo łamie
+  twarde błędy §9.2 (`memberNamedLikeProperty`,
+  `parameterNamedLikeMember`); przypadek: `lab/commander-hhhop/
+  command.hhhop` (sekcja „configuration toggles (fluent)", ~linia 276).
+  Do wzorca należy też druga częsta konwencja: przeciążenie akcesorowe —
+  `op name()` zwraca wartość, a `name(5)` ją ustawia; jedno imię, dwie
+  arności, czyli przeciążenie `op`, formalnie zakazane (§11.3). Do
+  decyzji: (a) to treść lab — commander przepisać bez kolizji (akcesory
+  `get()`/`set()`? inne nazwy stanu wewnętrznego); (b) reguły do
+  złagodzenia — np. kolizja/przeciążenie legalne, gdy metoda zwraca
+  `Self` lub realizuje parę getter/setter, albo obniżenie z error do
+  warning; (c) sankcja przez `pattern` (§8) — wzorzec projektowy jawnie
+  zawiesza reguły dla komponentów, które go `follows`. Skutki po
+  decyzji: §9.2/§11.3, linter (obie reguły + zakaz przeciążeń),
+  fixtures, ewentualnie przepisanie lab/commander-hhhop.
+- [ ] **Delegacja operacji między komponentami + propagacja błędów bez
+  formalnego `call` (feedback s2-serene §1+§2, 2026-08-17; waga wysoka —
+  spowodowały realne błędy w spec)** — SearchManager ma ~10 opów będących
+  delegacjami 1:1 do SearchEngine; hhhop każe przepisać każdy ręcznie
+  z pełnym kontraktem (`throws:`, `on fail`, `effects:`), co w iteracjach
+  spec dało dryf: zgubiona propagacja `MissingDocument`, brakujące
+  `throws:` u managera, rozjazd typów zwrotnych (`bool` vs `void`).
+  Składowa druga: §20 każe `op` deklarować wszystko, co przepuszcza, ale
+  check działa tylko przy formalnym `call` — body czysto prozą („~ pass
+  down to search engine") wyłącza tooling. Propozycja z sesji:
+  `delegates SearchEngine.* via getEngine` (albo per-op `delegates
+  SearchEngine.search`) z automatycznym dziedziczeniem
+  `throws:`/`on fail`/`effects:` celu + możliwością dopisania własnych
+  (np. `on fail NoIndexForDataset` z lookupu). Wiąże się z punktem
+  o dziedziczeniu `throws:` (wyżej) i strict-notice „proza wyglądająca
+  jak wywołanie" (punkt o `call`). Skutki po decyzji: nowa konstrukcja
+  (§11? §15?), parser, `ast.hhhop`, linter, `dump`/`context`
+  (rozwinięcie delegacji do efektywnego kontraktu), fixtures.
+- [ ] **Skrót `on * -> fail with *` dla drabinek w `api` (feedback liber
+  cz. 4, 2026-08-17)** — reguła §8.1 („api łapie wszystkie wyjątki
+  z calli") wymusiła przy 15 operacjach api drabinki `on X -> fail with
+  X` mapujące 1:1 wyjątki na błędy zwracane; poprawne, ale hałaśliwe.
+  Kandydat: `on * -> fail with *` — „każdy zadeklarowany wyjątek callee
+  staje się moim błędem zwracanym pod tą samą nazwą". Do rozważenia:
+  pierwszeństwo jawnych `on X` obok `*`, czy `*` legalne poza `api`,
+  interakcja z dziedziczeniem `throws:` (punkt wyżej). Skutki po
+  decyzji: §6.4/§8.1, `StepParser`, linter, fixtures.
+- [ ] **`init` a `throws:`/`on fail` (feedback s2-serene §9,
+  2026-08-17)** — §10: `init` „described like an op, but defines no
+  return type"; spec nie mówi, czy może mieć `throws:`/`on fail`,
+  a konstrukcja bywa zawodna (Meilisearch.init: zły host, zła
+  autoryzacja). `throws:` wydaje się naturalne; `on fail` wymaga
+  decyzji, co znaczy „wynik" initu. Skutki po decyzji: §10 (zdanie
+  rozstrzygające), parser/linter (sekcje dozwolone pod `init`),
+  fixtures.
+- [ ] **Generyki w deklaracjach hhhop (feedback l0-dart §2 + s2-serene §7,
+  2026-08-17; w l0-dart „największy zgrzyt sesji")** — v1 pozwala *użyć*
+  generycznej instancji reference language (§5.1), ale nie *zadeklarować*
+  własnego typu/opa parametryzowanego: `Result<T>`, `op map(r, f fn(T) ->
+  U) -> Result`, `class Cache<T>`. Obejścia bolały: `ref generics` +
+  `NT.generics` (proza „T/U czytaj jako type parameters"), nagłówki
+  z formalnie niezadeklarowanymi `T`/`U` (legalne tylko dzięki nocie),
+  gwarancja „Result<never>" prozą. Do rozważenia dla v2 forma minimalna:
+  parametry typowe w nagłówku deklaracji (`type Result<T>`, `op map<T,
+  U>(...)`) — samo związanie nazwy `T` w zakresie deklaracji, bez pełnej
+  algebry. Konsument naturalny: biblioteki (l0-dart, zod-hhhop,
+  commander-hhhop). Skutki po decyzji: §5/§11, `TypeExpressionParser`/
+  `HeaderParser`, `ast.hhhop`, linter (`undeclaredType` zna parametry
+  typowe w zakresie), tree-sitter, fixtures.
+- [ ] **Mapa po wartości klucza strukturalnego (feedback s2-serene §3,
+  2026-08-17; waga wysoka)** — potrzebne „mapa po wartości klucza"
+  (`Record<DatasetPointer, SearchResult>`), a dziedzicząc typy TS hhhop
+  dziedziczy ich ograniczenie: klucz `Record` to `string|number|symbol`,
+  `Map` porównuje referencyjnie. Propozycja: natywny spec-level typ mapy
+  z równością strukturalną klucza; mapowanie na target language =
+  decyzja implementatora (§21). Skutki po decyzji: §4/§5 (nowy typ
+  wspólny), §21.1 (profil: jak renderować), parser/linter, fixtures.
+- [ ] **Constraint lines na polach `struct` i parametrach (feedback
+  s2-serene §4, 2026-08-17)** — §5.1 definiuje ograniczenia tylko pod
+  deklaracją `type`; naturalny odruch autora („`score integer` z `min 0`
+  / `max 100` wprost na polu") formalnie nieokreślony, a obejście
+  (nazwany `type Score integer`) mnoży jednorazowe typy. Propozycja:
+  dopuścić linie ograniczeń pod polem struct i parametrem (te same
+  tabele co §5.1). Skutki po decyzji: §5.1/§5.4/§11.2, parser,
+  `ast.hhhop`, linter (zgodność z bazą), fixtures.
+- [ ] **Członek enuma jako wartość/default (feedback s2-serene §6,
+  2026-08-17)** — brak formy `= SortDirection.asc` (ani `= asc`)
+  w pozycji defaultu parametru czy pola; obejście fencem
+  (`= ```'asc'```) działa, ale wartość jest w pełni znana i walidowalna
+  (analogia do `const` §5.5). Do rozstrzygnięcia: forma kwalifikowana
+  czy goła, walidacja lintera (członek istnieje w enumie), także
+  w pozycji wartości (`const`? pola struct?). Skutki po decyzji:
+  §11.2/§5.3, `HeaderParser` (klasyfikacja defaultu), linter, fixtures.
+- [ ] **Deklaracja kontraktu cache'a (feedback liber §2.1, 2026-08-17;
+  ranking sesji: najwyższa wartość)** — trzy cache Libera odpowiadają na
+  ten sam schemat pytań: klucz, co wypełnia, co evictuje, granica
+  staleness, TTL jako backstop czy jedyny mechanizm (ta różnica to istota
+  kontraktu: manager bez własnych zapisów MUSI mieć TTL). Dziś: cztery
+  labelowane invarianty prozy (`#RawCache`, `#EvictAfterCommit`,
+  `#NoWriteBack`, `#EpochGuard`). Szkic: deklaracja `cache records keyed
+  by DocumentPointer` z rubrykami `holds:`/`filled:`/`evicted:`/
+  `staleness: ttl backstop|required`. Argument: cache to obok
+  error-handlingu najczęstsze źródło bugów — zasługuje na
+  pierwszorzędność jak `bus`/`channel`/`event` (§7); tooling: raport „co
+  trzyma stan i jak stary może być". Pasuje do zasady formularza
+  (Pomysły). Skutki po decyzji: nowa sekcja/deklaracja (§12.x? obok §7?),
+  parser, `ast.hhhop`, linter, `report`, fixtures.
+- [ ] **Sekcja `assumes:` — założenia o deploymencie (feedback liber
+  §2.2, 2026-08-17)** — kontrakty łamiące się poza kodem, przy zmianie
+  topologii („cache equals storage zakłada jedną instancję i brak innego
+  writera"). hhhop zbiera założenia środowiskowe już dwiema drogami
+  (calle `stdlib`, env-eventy w `app`) — `assumes:` byłaby trzecią nogą:
+  kilka słów-kluczy (`single-instance`, `single-writer`) + proza.
+  Tooling: suma założeń korpusu = checklista przed skalowaniem/
+  deploymentem. Skutki po decyzji: §12.x, `SectionKind`, linter
+  (katalog słów-kluczy otwarty/zamknięty — jak §5.1), `report`,
+  fixtures.
+- [ ] **Sekcja `degrades:` — częściowa dostępność (feedback liber §2.3,
+  2026-08-17)** — hhhop zna dziś tylko „działa" albo „error"; brak „działa
+  częściowo, per-zasób" (brakująca tabela wyłącza dataset, nie serwis;
+  kontrast z fatalnym z wyboru ConfigurationError). Wzorzec każdego
+  serwisu z wieloma niezależnymi zasobami; naturalna para z raportowaniem
+  health. Skutki po decyzji: §12.x, `SectionKind`, linter, fixtures.
+- [ ] **`emit`: semantyka delivery, emisje warunkowe i sekwencyjne
+  (feedback liber §1.3+§1.4+§2.4, 2026-08-17)** — trzy braki jednego
+  mechanizmu: (a) „dokładnie jedno z" — `patchDocument` emituje
+  `DocumentCreated` ALBO `DocumentPatched`, `emits:` wyraża tylko unię
+  możliwości (szkic: `emits one of: A | B`); (b) sekwencja — `SetRelation`
+  emituje parę `RelationDeleted` then `RelationCreated` w kolejności
+  (szkic: `emit A(...) then B(...)`); (c) delivery — `emit` nie ma
+  odpowiednika `on error`, jaki ma `call`: „publish failure jest logowany
+  i nigdy nie fail'uje write'a" tylko prozą (szkic: `emit E(payload)
+  best-effort`, w przyszłości `guaranteed`?). Dla subskrybentów kontrakt
+  eventowy to najważniejsza część spec — dziś w całości proza. Skutki po
+  decyzji: §12.7/§13/§17, `StepParser`/`SectionKind`, linter (spójność
+  `one of` z krokami), fixtures.
+- [ ] **Faza boot: `derived at init` + `error … collected` (feedback
+  liber §2.5, 2026-08-17)** — dwa wyrazy dla wzorca „wszystko kompilowane
+  na boot, fail-fast z zebranymi błędami": (a) `readonly x Map<...>
+  derived at init` — policzone raz z konfiguracji, potem niemutowalne
+  (dziś nieodróżnialne od zwykłego `readonly`); (b) atrybut `collected`
+  na `error` — diagnostyka hurtowa, nie first-fail (message listuje
+  wszystkie problemy). Skutki po decyzji: §9/§6.1, `HeaderParser`,
+  `ast.hhhop`, linter, fixtures.
+- [ ] **`profile:` + `realizes` — komponent realizuje konstrukt języka
+  (feedback l0-dart §1+§5, 2026-08-17; „najciekawsze odkrycie sesji")** —
+  l0-dart to dokładnie mapowanie `on fail` z §21.1 (discriminated pair),
+  a hhhop nie ma jak tego zadeklarować: §21 jest nienormatywną prozą.
+  Obejście: `ref onFailMapping` + `NT.` na komponencie — tooling nic
+  z tym nie zrobi. Propozycja: sekcja `profile:` na poziomie korpusu,
+  wiążąca konstrukty z komponentami (`on fail realizes L0Dart.Result`,
+  `T? realizes ~ undefined`); słowo `realizes`, nie `implements` (oś
+  odwrotna: konstrukt→komponent, analogia do `over`/`via` §7); stoi obok
+  `reference lang` — obie mówią „jak czytać resztę korpusu" (naturalny
+  kandydat do pliku głównego korpusu — punkt wyżej). Druga potrzeba
+  z §5: profil przyjmuje świadome trade-offy (lock typu błędu na
+  CannonError = rozróżnienie błędów w runtime, nie w typach — słabsze
+  niż litera §6.3/§20, ale zamierzone; indented prose przy wpisie).
+  Zysk toolingowy: linter raportuje docelowy typ przy `-> X on fail E`,
+  implementator dostaje mapowanie normatywnie. Skutki po decyzji:
+  nowa sekcja (§21/§4?), parser, `ast.hhhop`, linter, kompilat,
+  fixtures.
+- [ ] **Konfiguracja jako meta-poziom — nazwać granicę w §23 (feedback
+  liber §1.1, 2026-08-17; „największa dziura")** — silnik konfigurowalny
+  (datasety, views/patches/filters, queries jako DANE konfiguracji,
+  nie deklaracje kodu) nie ma w hhhop konstruktu „ten komponent
+  przyjmuje konfigurację o TAKIM schemacie, a jej zawartość definiuje
+  runtime'owe zachowanie"; semantyka transformacji (`$each`, template
+  `{{street}}`) to język-w-języku, formalnie nieopisywalny. Skutek:
+  wszędzie `object` + proza. Prawdopodobnie świadoma granica („spec
+  kontraktu kodu" vs „spec systemu sterowanego danymi") — ale trzeba ją
+  NAZWAĆ w §23, żeby autor spec silnika konfigurowalnego wiedział
+  z góry, że połowa systemu wyląduje w prozie. Minimum: wpis w §23;
+  maksimum do dyskusji przy v2 (schemat konfiguracji structem +
+  załączane pliki źródłowe — punkt wyżej — na semantykę).
+- [ ] **Relacje runtime'owe między kolekcjami danych (feedback liber
+  §1.2, 2026-08-17)** — kardynalność (`oneToOne`…), polityki `onDelete`
+  (`restrict`/`cascade`/`detach`), „side capped at one",
+  `requiredRelations` to właściwości instancji konfiguracji, nie typów;
+  hhhop ma pierwszorzędne deklaracje dla infrastruktury komunikacyjnej
+  (`bus`/`channel`/`event`, §7), ale nie dla „relacji między kolekcjami
+  danych". Invariant `#CappedHops` (JOIN nie mnoży wierszy) jest
+  mechanicznie sprawdzalny — a w spec jest czystą prozą. Do rozważenia
+  przy v2: deklaracja relacji jako odpowiednik §7 dla danych; zależne od
+  rozstrzygnięcia granicy konfiguracja-jako-dane (punkt wyżej).
+- [ ] **Klasa abstrakcyjna (feedback liber §1.5, 2026-08-17)** — baza
+  niosąca implementację (cache: `buildCache`/`gather`), której subclassy
+  MUSZĄ dostarczyć resztę: `interface` nie pasuje (baza ma
+  implementację), `class` nie mówi „nie instancjonuj mnie, nadpisz
+  gather". W spec wylądowała proteza `effects: ~ subclass-specific`.
+  Do rozważenia: modyfikator (`abstract class`?) lub konwencja
+  z `pattern`/§15; członek abstrakcyjny = nagłówek bez ciała? (dziś
+  legalny — czym się różni od „ciało w prozie"?). Skutki po decyzji:
+  §8/§15, parser, linter (instancjacja abstrakcyjnej w krokach?),
+  fixtures.
+- [ ] **Powierzchnia modułu / barrel re-export (feedback l0-dart §4.3,
+  2026-08-17)** — `index.mts` re-eksportuje `CannonError`: kontraktowa
+  obietnica („konsument nie musi zależeć od l0-cannon bezpośrednio"),
+  której hhhop nie ma gdzie zapisać poza prozą. Pytanie pierwotne: czy
+  „co moduł eksportuje" to materia kontraktu hhhop, czy detal targetu
+  (§21/§23)? Wiąże się z markerem widoczności komponentu i kompilacją
+  do publicznych nagłówków (punkty wyżej — powierzchnia publiczna to
+  to samo pytanie z innej strony). Rozstrzygnąć i wpisać do §23 albo
+  zaprojektować deklarację eksportu.
+- [ ] **Spec-po-fakcie jako audyt — dopisać do §22 (feedback l0-dart
+  §4.5+§6, 2026-08-17)** — pisanie spec do istniejącego kodu zadziałało
+  jak review: wymóg §6.1 „każdy wyjątek zadeklarowany" ujawnił, że
+  implementacja rzuca gołe `new Error("...")` bez rozróżnialnego typu
+  (spec-drift wykryty samym pisaniem). §22 opisuje tylko kierunek
+  „spec-przed-kodem" — dopisać drugi workflow: spec-po-fakcie jako
+  narzędzie audytu istniejącego kodu. Wiąże się z punktem o matchingu
+  spec↔kod (wyżej — zmechanizowana wersja tego samego audytu).
+  Skutki: §22 (akapit), bez zmian w toolingu.
+- [ ] **Kanał powrotny dla `IMPL` (feedback s2-serene §8, 2026-08-17)** —
+  `IMPL` = „implementor decyduje i raportuje wybór" (§3.6, §22), ale
+  język nie ma miejsca, gdzie decyzja wraca do spec; wybór ląduje
+  w rozmowie/CHANGELOG, a spec zostaje z wiecznym `IMPL`. Propozycja:
+  adnotacja rozstrzygnięcia przy placeholderze (`IMPL -> <co wybrano>`?
+  `DECIDED`?) albo konwencja `ref`-note. Wiąże się z markerami
+  „planowane/zaimplementowane" (punkt wyżej — ten sam cykl życia
+  adnotacji w spec) i z inwentarzem TBD/IMPL w `report`. Skutki po
+  decyzji: §3.6/§22, parser (klasyfikacja placeholderów), `report`,
+  fixtures.
+- [ ] **Scenariusze międzyoperacyjne ponad poziomem opa (feedback
+  s2-serene §11, 2026-08-17)** — `example:` jest per-op
+  i jednolinijkowe; brak konstrukcji na scenariusz na poziomie
+  komponentu: sekwencja `registerSearchEngine` → `registerDocument` →
+  `search` → oczekiwany wynik. To naturalny generator testów
+  integracyjnych i doprecyzowanie `protocol:` (§12.10) o konkretne dane.
+  Do rozważenia: sekcja `scenario:`/`example:` na poziomie komponentu
+  (kroki słownikiem §13 + oczekiwania), relacja do `protocol:`
+  (scenariusz musi być zgodny z wyrażeniem protokołu — sprawdzalne).
+  Skutki po decyzji: §12.5/§12.10, `SectionKind`, parser, linter,
+  fixtures.
+- [ ] **`nazwa?` w formie name-only ze słownika `param` (feedback liber
+  §1.6, 2026-08-17)** — forma 2 (§11.2, name-only, typ ze słownika §5.6)
+  nie niesie `?`: dla parametru opcjonalnego bez defaultu trzeba
+  porzucić słownik i pisać pełny typ (`expectedVersion Version?`) —
+  słownik traci wartość dokładnie tam, gdzie parametr jest opcjonalny.
+  Propozycja minimalna: dopuścić `expectedVersion?` (typ ze słownika,
+  opcjonalność z pozycji). Skutki po decyzji: §11.2/§5.6/§5.8,
+  `HeaderParser.parseParameter`, linter, fixtures.
 
 ## Pomysły
 
+- **`pattern` — najbardziej niedoceniony konstrukt v1** (obserwacja liber
+  cz. 3, 2026-08-17): trzy wzorce z realnego systemu (negocjacja wersji
+  ETag-style, optimistic concurrency, katalog server-held names) to NIE
+  luki języka — `pattern` (§8) pokrywa je wprost, a każdy wystąpiłby
+  w spec po kilka razy. Wniosek metodyczny: lukę „wzorcową" najpierw
+  próbować pokryć przez `pattern`, dopiero potem projektować feature.
 - **Zasada projektowa (właściciel, 2026-08-15): hhhop jako checklista/formularz
   dla autora.** Sekcje (`requires:`, `guarantees:`, `effects:`, `throws:`, `logs:`,
   `example:`, …) i named guarantees (`purity`/`semi-purity`, `idempotency`)

@@ -119,3 +119,69 @@ obowiązuje zasada: rób jak w przykładzie z wpisu, resztę dopowiadaj prozą.
   cecha kontraktu opisywalna słowami, nie typem); (b) marker na klasie
   w rodzaju `awaitable ~ <co znaczy rozwiązanie>`; (c) zakaz — uznać takie
   API za wymagające rozcięcia na obiekt + jawną operację `-> deferred void`.
+
+## Wielolinijkowa unia pod `type` (linie kontynuacji od `|`)
+
+- **Status:** szara strefa od 2026-08-16; zarejestrowana przy triage'u
+  feedbacku 2026-08-19, bez decyzji właściciela.
+- **Spec:** §5.2 (unie — przykłady wyłącznie jednoliniowe), §3.1/§3 (linie
+  logiczne; sklejanie kontynuacji zdefiniowane tylko dla `->`).
+- **Przypadek:** `lab/zod-hhhop/issues.hhhop:143` — `type Issue` z 11
+  wariantami; kontynuacje wcięte, każda zaczyna się od `|`.
+- **Obejście:** parser hhhop-cli (od 0.2.0) skleja takie linie i korpus
+  zod-hhhop na tym polega — pisać jak w przykładzie: kontynuacja wcięta,
+  `|` na początku linii; spec tego nie sankcjonuje.
+- **Kandydaci na rozstrzygnięcie:** (a) usankcjonować w §3 regułę
+  kontynuacji „wcięta linia zaczynająca się od `|` dokleja się do
+  poprzedniej" (analogia do `->`; domknąć precedencję z luką 7);
+  (b) blokowa forma unii (warianty jako wcięte linie pod nagłówkiem
+  `type`, bez `|`); (c) cofnąć zachowanie parsera i wymusić jedną linię
+  (bolesne przy uniach struktur — kierunek „unia struktur zamiast
+  variantów" wręcz je mnoży).
+
+## Label a wielolinijkowa proza
+
+- **Status:** szara strefa od 2026-08-17 (sesja l0-dart §4.1);
+  zarejestrowana przy triage'u 2026-08-19, bez decyzji właściciela.
+- **Spec:** §3.5 (etykiety — duplikat labela to błąd), §3.3 (proza).
+- **Przypadek:** `l0-dart/spec.hhhop` — gwarancja z labelem
+  `#FirstErrWins` nie mieściła się w jednej linii; naturalny odruch
+  (powtórzyć label w drugiej linii) to błąd duplicate label.
+- **Obejście:** jedna długa linia — brak składni kontynuacji dla linii
+  z labelem.
+- **Kandydaci na rozstrzygnięcie:** (a) kontynuacja `->` obejmuje linię
+  z labelem; (b) wcięta proza pod linią z labelem „należy" do labela;
+  (c) status quo + zdanie w §3.5, że label wymaga jednej linii.
+
+## Czy `throw` łamie `guarantees purity`
+
+- **Status:** szara strefa od 2026-08-17 (sesja l0-dart §4.2, jawny
+  kandydat do tego rejestru); zarejestrowana przy triage'u 2026-08-19.
+- **Spec:** §12.2 (`purity`), §8 (`utility` — implicit purity wszystkich
+  członków), §6.2 (`throw`).
+- **Przypadek:** `l0-dart/spec.hhhop` — `utility` wymusza implicit
+  purity, a `unwrap`/`unwrapErr` rzucają wyjątki; spec milczy, czy
+  rzucenie wyjątku jest efektem.
+- **Obejście:** przyjęta intuicja „nie łamie" (wyjątek to wynik, nie
+  efekt uboczny) — bez sankcji spec.
+- **Kandydaci na rozstrzygnięcie:** (a) zdanie przy definicji `purity`
+  w §12.2: „throw nie jest efektem" (zgodne z intuicją sesji);
+  (b) przeciwnie — wymagać `semi-purity` przy `throw`; (c) rozróżnić
+  wyjątki kontraktowe (`throws:`) od awarii środowiska.
+
+## Anonimowe structy w typach parametrów
+
+- **Status:** szara strefa od 2026-08-17 (sesja s2-serene §5);
+  zarejestrowana przy triage'u 2026-08-19, bez decyzji właściciela.
+- **Spec:** §5.4 (zna wyłącznie nazwane `struct`), §5.1/§4 (baza TS
+  verbatim „przemyca" składnię literału).
+- **Przypadek:** `s2-serene/doc/architecture.hhhop` — parametr
+  `documents {uid DocumentPointer, document Document}[]`.
+- **Obejście:** pisać jak w przykładzie (TS verbatim) i liczyć się
+  z tym, że optionalność pól, słownik `param` i diagnostyki nie są
+  zdefiniowane dla literału.
+- **Kandydaci na rozstrzygnięcie:** (a) zalegalizować z definicją
+  (składnia pól jak w `struct`, bez zagnieżdżania sekcji);
+  (b) jawnie zakazać — wymóg nazwanego `struct` (koszt: jednorazowe
+  typy, ten sam problem co constrainty na polach — punkt w TODO);
+  (c) dopuścić tylko w `api`/serializacji.
