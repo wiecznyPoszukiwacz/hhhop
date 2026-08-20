@@ -1307,7 +1307,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   (istnieją dla klienta, w korpusie nieużywane — powiązane z markerem
   widoczności komponentu, punkt wyżej). Skutki: linter/`report`
   w `hhhop-cli`, §18.
-- [ ] **Dictionary: definicje słów używanych w prozie (feedback
+- [x] (2026-08-20) **Wpisane do spec: `term` (§5.11); decyzja właściciela
+  — teraz, mimo rekomendacji odłożenia** — formy wymienione w nagłówku po
+  przecinkach, dopasowanie case-insensitive po dokładnym słowie; wiązanie
+  dokumentacyjne (bez diagnostyk użycia); zasięg jak §5.6; kolizja słowa
+  między termami = błąd. Tooling — później. Oryginalny punkt:
+  **Dictionary: definicje słów używanych w prozie (feedback
   early-adoptera, 2026-08-17)** — glosariusz terminów domenowych: słowo
   („koszyk", „sesja", „span") zdefiniowane raz, a jego użycia w prozie
   w całym korpusie odsyłają do definicji. Różnica względem §5.7 `ref`:
@@ -1406,6 +1411,9 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   delta pod spodem tylko dodaje (`throws:`/`on fail`/proza); nazwa lokalna
   może się różnić; bez `via` — droga do celu to §21/proza; cele delegacji
   w sumie zależności §8.2; delegat na `api` musi sam spełniać §8.1.
+  Potwierdzenie zapotrzebowania: drugi niezależny zgłaszający (prime,
+  2026-08-19) — brak formalnej relacji `op` w api → metoda serwisu,
+  mapowanie tylko prozą w run(); dokładnie ten przypadek pokrywa §11.5.
   Tooling (parser, linter, rozwijanie w `dump`/`context`) — później.
   Oryginalny punkt: **Delegacja operacji między komponentami + propagacja błędów bez
   formalnego `call` (feedback s2-serene §1+§2, 2026-08-17; waga wysoka —
@@ -1473,7 +1481,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   commander-hhhop). Skutki po decyzji: §5/§11, `TypeExpressionParser`/
   `HeaderParser`, `ast.hhhop`, linter (`undeclaredType` zna parametry
   typowe w zakresie), tree-sitter, fixtures.
-- [ ] **Mapa po wartości klucza strukturalnego (feedback s2-serene §3,
+- [x] (2026-08-20) **Wpisane do spec: `Dict<K, V>` jako common type
+  (§4)** — równość strukturalna klucza; Map/Record zostają TS-verbatim;
+  wiersz renderowania w §21.1; warning „klucz złożony w Map/Record →
+  Dict" do zbiorczego. Oryginalny punkt:
+  **Mapa po wartości klucza strukturalnego (feedback s2-serene §3,
   2026-08-17; waga wysoka)** — potrzebne „mapa po wartości klucza"
   (`Record<DatasetPointer, SearchResult>`), a dziedzicząc typy TS hhhop
   dziedziczy ich ograniczenie: klucz `Record` to `string|number|symbol`,
@@ -1660,7 +1672,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   adnotacji w spec) i z inwentarzem TBD/IMPL w `report`. Skutki po
   decyzji: §3.6/§22, parser (klasyfikacja placeholderów), `report`,
   fixtures.
-- [ ] **Scenariusze międzyoperacyjne ponad poziomem opa (feedback
+- [x] (2026-08-20) **Wpisane do spec: `example:` na poziomie komponentu =
+  scenariusz (§12.5)** — kroki-wywołania §13 z ogonem `-> expected`;
+  etykiety §3.5 nazywają/rozdzielają scenariusze; wołane nazwy muszą być
+  op-ami; niezgodność z `protocol:` = błąd (zdanie w §12.10). Tooling —
+  później. Oryginalny punkt:
+  **Scenariusze międzyoperacyjne ponad poziomem opa (feedback
   s2-serene §11, 2026-08-17)** — `example:` jest per-op
   i jednolinijkowe; brak konstrukcji na scenariusz na poziomie
   komponentu: sekwencja `registerSearchEngine` → `registerDocument` →
@@ -1683,6 +1700,14 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   Propozycja minimalna: dopuścić `expectedVersion?` (typ ze słownika,
   opcjonalność z pozycji). Skutki po decyzji: §11.2/§5.6/§5.8,
   `HeaderParser.parseParameter`, linter, fixtures.
+- [x] (2026-08-20) **Wpisane do spec (§8): rozbicie definicji komponentu
+  na wiele plików — `continued`** (zgłoszenie właściciela z sesji) —
+  głowa (zwykły nagłówek: opis, relacje, `visibility:`, `protocol:`,
+  `stage:`) + kontynuacje `class X continued`; rodzaje muszą się
+  zgadzać; członkowie sumują (kolizja = §9.2), sekcje listowe
+  konkatenują (§12), zasięg komponentowy obejmuje fragmenty; duplikat
+  bez markera = błąd; kontynuacja bez głowy = błąd. Tooling (parser,
+  linter, tree-sitter) — do elementu zbiorczego.
 
 ## Pomysły
 

@@ -240,8 +240,8 @@ A placeholder-typed declaration is **nominal and opaque**: `type A IMPL` and
 `type B IMPL` are two separate decisions even if the implementor picks the
 same shape, and the spec cannot address its members formally — prose only.
 In an `api` operation a placeholder type is not an error; the §8.1
-restriction transfers onto the decision (the chosen shape must be primitive
-and serializable). Placeholders compose with unions (`type R IMPL | null` —
+restriction transfers onto the decision (the chosen shape must be
+serializable). Placeholders compose with unions (`type R IMPL | null` —
 part of the shape is delegated), and a trailing placeholder line inside a
 `struct` means "further fields, the decision's owner decides" — an open
 struct.
@@ -270,6 +270,19 @@ file (§2).
 **Common types.** Regardless of the reference language, the following are always
 valid: `bool`, `integer`, `float`, `string`, `Array<T>`, `T[]`, `fn() -> void`
 (function types, written with `->`).
+
+**The spec-level map: `Dict<K, V>`.** `Dict<K, V>` is a common type as
+well: a finite mapping from keys to values whose key equality is
+**structural** — two keys are the same key when their values are equal,
+field by field, not when they are the same object. It exists because the
+reference language has nothing to borrow here: TypeScript's `Record`
+confines keys to `string | number | symbol`, and `Map` compares keys by
+reference. Use `Dict` whenever the key is a struct or other compound
+value (`Dict<DatasetPointer, SearchResult>`); how a target renders it is
+the implementor's decision (§21.1). `Map` and `Record` keep their
+TypeScript meaning; a `Record` whose key type the reference language
+would reject, or a `Map` keyed by a compound type, is a linter
+**warning** pointing to `Dict` (§18).
 
 **Function types are greedy.** Everything after a function type's `->` up to
 the end of the type expression is its return type: `fn() -> A | B` is a
@@ -582,6 +595,31 @@ legal, but a linter warning, so short corpus type names stay findable.
 Components are not parametric in v1 (`class Cache<T>` is out of scope; a
 parametric `type` for the payload is the workaround).
 
+### 5.11 Domain terms: `term`
+
+`term <word>` declares a domain term: a word of the project's language
+whose definition the corpus states once.
+
+```
+term basket, baskets
+	~ the items a user intends to buy, held per session; the single
+	~ source of truth for cart contents
+```
+
+The header names the term and, after commas, its other written forms —
+inflections, plurals, spelling variants. In prose anywhere in the
+term's scope, a word equal to the term's name or one of its forms —
+compared case-insensitively — **refers to the term**: a reader and
+tooling may follow the word to the definition, and a compiled view
+appends the definitions of the terms a document uses. The binding is
+documentation, not obligation: prose that uses the word differently is
+not an error, and no diagnostic polices word use. Scope follows the
+parameter dictionary (§5.6): declared top-level, corpus-wide; declared
+inside a component, local to it. Unlike a `ref` note (§5.7), which
+attaches where its `REF.`/`NT.` marker stands, a term binds by the bare
+word alone. Declaring the same word — name or form — for two terms in
+one scope is an **error**: a word cannot mean two things at once.
+
 ## 6. Errors
 
 ### 6.1 Declaration: `error`
@@ -795,6 +833,31 @@ class ShoppingCart
 	~ The single source of truth for cart contents within a session.
 ```
 
+**Split across files: `continued`.** A large component may spread its
+body over several files. One declaration is the **head** — an ordinary
+header carrying everything declared once: the description, the
+relations (§15.1), `visibility:` (§12.12), `protocol:` (§12.10),
+`stage:` (§12.14). Every other fragment repeats the header with
+`continued` after the name:
+
+```
+class Liber continued
+	op compactStorage() -> void
+```
+
+The kinds must match, and the fragments form one component: members
+sum, and a name collision between fragments is the §9.2 error it would
+be in one file; component-level list sections (`uses:`, `emits:`,
+`listens:`, `invariants:`) concatenate as repeated sections do (§12);
+the component scope — a local `param` dictionary (§5.6), local `ref`
+notes (§5.7), local terms (§5.11) — covers all fragments, wherever
+declared. What the head declares once a continuation may not repeat —
+doing so is an **error**. A repeated header *without* `continued` stays
+what it is today: a duplicate declaration, an error — the marker is
+what distinguishes a deliberate continuation from an accidental name
+clash. A `continued` fragment whose head does not exist is an **error**
+too.
+
 **`external`** must be declared — the corpus then carries an explicit list of
 outside dependencies. Its members are optional and partial: declare only what
 the project actually uses. Its exceptions are unknown, so `on error` on its
@@ -867,10 +930,15 @@ source it comes from.
 Operations exposed on an `api` cross the boundary between environments, which
 imposes hard restrictions:
 
-- **Primitive parameter and return types only.** A native object cannot cross
-  the boundary; values are serialized (e.g. to JSON). Banning complex types
-  forces the implementor to convert — and therefore validate — incoming data
-  (see `convert` in §13).
+- **Serializable parameter and return types only.** A value crosses the
+  boundary as data (e.g. JSON), never as a native object. Primitives,
+  enums, declared structs, and arrays of these are legal — a struct here
+  describes the **serialized shape**, not an object with behavior;
+  function types and anything carrying behavior or identity are not.
+  The declared type does not relieve the implementor of anything: the
+  wire carries untyped data, so incoming values must still be converted —
+  and therefore validated — against the declared type (see `convert` in
+  §13).
 - **No `throw` / `throws:`.** An exception cannot travel across a runtime
   boundary. Exceptions arriving from the operation's `call`s must therefore
   all be caught (`on X` / `on error` / `on *`, §6.4). When the mapping is
@@ -1320,6 +1388,30 @@ Inputs and expected results, as prose or literals:
 			~ validateItemId('non-existent') -> false
 ```
 
+At **component level**, `example:` holds a worked **scenario**:
+operation calls with concrete data, in order, each line a call step
+(§13) with an optional `-> <expected>` tail stating the expected
+result — the same arrow the per-op form uses. A label line (§3.5) names
+a scenario and starts a new one, so several scenarios live under one
+section:
+
+```
+class SearchManager
+	example:
+		#RegisterThenSearch
+		.registerSearchEngine(~ an engine indexing dataset ds)
+		.registerDocument(ds, doc)
+		.search(ds, 'hello') -> ~ exactly one hit: doc
+```
+
+A scenario is a claim about the component, so it is checked against what
+the component declares: every called name must be an `op` of the
+component (the usual undeclared-name error), and where a `protocol:`
+(§12.10) exists, the scenario's call sequence must be one the expression
+accepts — a rejected scenario is an **error**. Scenarios are the natural
+seed of integration tests; tooling may hand them to the implementor as
+test skeletons.
+
 ### 12.6 `deprecated:`
 
 Marks the item as deprecated and **must** describe the replacement:
@@ -1410,6 +1502,8 @@ the expression (`protocol: ~ close after every session`).
 `protocol:` is meant for **linear lifecycles**. When the rules outgrow one
 readable line — branching states, conditions — use the full state machine
 (§16) instead; do not use both for the same operations.
+A component-level `example:` scenario (§12.5) is the expression made
+concrete — its call sequence must be one the expression accepts.
 
 ### 12.11 `logs:` — op or component level
 
@@ -1878,6 +1972,10 @@ TypeScript `Result<T, E>`), **not** as the plain union `T | E`.
 
 For `T?` (§5.8): the target language's natural absence — `undefined`/`null`
 in TypeScript, `null` in PHP, `Option<T>` in Rust.
+
+For `Dict<K, V>` (§4): a map keyed by a canonical serialization of the
+key, or the language's structural-equality map where one exists (Python
+`dict` with tuple keys, Rust `HashMap` via `Eq`/`Hash`).
 
 ## 22. Workflow: author and implementor
 

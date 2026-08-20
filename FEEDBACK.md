@@ -16,14 +16,6 @@ Typy: `brak` — nie dało się czegoś zapisać · `zgrzyt` — dało się, ale
 
 ## Wpisy
 
-- 2026-08-19 szara-strefa §8.1 "primitive types only" w `api` vs realne payloady:
-  walidowany JSON (Record, tablice obiektów, zagnieżdżone struktury) wymusił
-  `-> object` + prose zamiast referencji do zadeklarowanego structa — do decyzji:
-  "serializable" zamiast "primitive", albo mechanizm "struct przekracza granicę
-  jako JSON, convert u odbiorcy" (vcc/backend/prime/spec/features.hhhop)
-- 2026-08-19 zgrzyt brak formalnej relacji `op` w `api` -> metoda serwisu, która
-  go realizuje (PrimeApi <-> PrimeFlowRunner <-> handlery); mapowanie tylko prose
-  w run() — przydałoby się "delegates to" (vcc/backend/prime/spec/app.hhhop)
 
 
 
