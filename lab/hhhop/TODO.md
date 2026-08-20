@@ -112,7 +112,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   parseParameter` (default verbatim — już bezstratne, tylko klasyfikacja:
   literał / JSON / fence / proza / wywołanie), linter (`TBD` w default =
   inwentarz TBD w `report`), §11.3, fixtures, poprawka take4 (3 miejsca).
-- [ ] **Markery dojrzałości `since` / `experimental` / `stable`** (§19 „poza v1”,
+- [x] (2026-08-20) **Rozstrzygnięte: `experimental` weszło jako wartość
+  `stage:` (§12.14)**; braku sekcji nie oznacza się (`stable` się nie
+  pisze); `since <version>` zostaje w §19 (wymaga wersjonowania korpusu);
+  droga etykietowa odrzucona — §3.5 wymusza unikalność etykiet.
+  Oryginalny punkt:
+  **Markery dojrzałości `since` / `experimental` / `stable`** (§19 „poza v1”,
   archiwum `konstrukcje-do-dodania.md` §11) — razem z `deprecated:` (§12.6)
   dają pełny cykl życia elementu specu; pasują do zasady formularza (rubryka
   „status”). Niski priorytet; do rozważenia jako sekcja (`since: 1.2`) czy
@@ -1158,7 +1163,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   dokładnie i czy konfigurowalne — do ustalenia). Skutki: nowa komenda albo
   flaga (`hhhop compile --public`? rozwinięcie `context`?), zależność od
   markera widoczności.
-- [ ] **Diff wbudowany w spec: markery „planowane / zaimplementowane"
+- [x] (2026-08-20) **Wpisane do spec: §12.14 `stage:` (`planned`) + krok
+  akceptacji w §22** — element planned w pełni wyspecyfikowany, ale
+  jeszcze nie wiąże (§20); akceptacja = usunięcie sekcji;
+  planned+deprecated = contradiction; typy ciągnięte przez planowany
+  członek objęte jego markerem. Tooling (inwentarz w report) — później.
+  Oryginalny punkt:
+  **Diff wbudowany w spec: markery „planowane / zaimplementowane"
   (feedback early-adoptera, 2026-08-18)** — workflow: autor planuje zmiany
   edytując spec, nowe fragmenty poprzedza markerami diffa, żeby było widać,
   co już opisane, a jeszcze niezaimplementowane; potem krok akceptacji /
@@ -1170,7 +1181,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   relacja do §20.1 (additions policy patrzy na rozjazd z drugiej strony),
   tooling (`report` — inwentarz fragmentów planowanych; wiąże się z punktem
   o matchingu spec↔kod niżej).
-- [ ] **Matching spec ↔ kod źródłowy (feedback early-adoptera, 2026-08-18)** —
+- [ ] (2026-08-20: spec-część rozstrzygnięta — `stage: planned` §12.14
+  jako „expected to be missing", symetria z §20.1 opisana w §22; zostaje
+  czysty tooling.)
+  **Matching spec ↔ kod źródłowy (feedback early-adoptera, 2026-08-18)** —
   narzędzie porównujące spec z implementacją w obie strony: (a) czy kod ma
   coś, czego nie ma w spec (mechaniczna weryfikacja additions policy §20.1);
   (b) czy w kodzie brakuje czegoś, co spec deklaruje (niezaimplementowane —
@@ -1202,7 +1216,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   lintera/formattera (strict/format: sekcja wyliczeniowa mieszcząca się
   w jednej linii → oneliner) — spina się z odroczonym „formatter/strict"
   z reguły ogólnej §12.
-- [ ] **Formalny sposób na szczegóły parametru (feedback early-adoptera,
+- [x] (2026-08-20) **Wpisane do spec: §12.13 `params:`** — sekcja pod
+  operacją; wpisy adresują parametry po nazwie (nieznana nazwa = błąd),
+  niosą prozę końcową i/lub wcięte constraint lines §5.1; typ zostaje
+  w nagłówku/słowniku; działa dla wszystkich form, także inline.
+  Tooling — później. Oryginalny punkt:
+  **Formalny sposób na szczegóły parametru (feedback early-adoptera,
   2026-08-18)** — brakuje miejsca na doprecyzowanie parametru konkretnej
   operacji: słownik `param` (§5.6) działa per nazwa w zasięgu
   pliku/komponentu (nie per użycie), a w nagłówku (§11.2) nie ma gdzie
@@ -1213,7 +1232,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   (eskalacja decyzji o `param` w komponencie — punkt wyżej w Todo).
   Skutki po decyzji: §5.6/§11.2, `HeaderParser`, `ast.hhhop`, linter,
   fixtures.
-- [ ] **Proza końcowa za typem w nagłówkach i polach (feedback
+- [x] (2026-08-20) **Wpisane do spec (§3.3): trailing `~ proza` tam, gdzie
+  typ kończy linię** (pole struct, `state`/`prop`, wpis `param`, typ
+  zwracany lub zamykający nawias); `~` kończy wyrażenie typu; w nawiasach
+  nagłówka nadal nielegalna — szczegóły parametru w §12.13 `params:`.
+  Tooling — później. Oryginalny punkt:
+  **Proza końcowa za typem w nagłówkach i polach (feedback
   early-adoptera, 2026-08-17; zgłoszone jako bug-cli, reklasyfikowane)** —
   parser traktuje wszystko do końca linii jako typ, więc `~ proza` za typem
   (parametru, pola struct, typu zwracanego) jest niemożliwa. Zgodne ze spec:
@@ -1250,7 +1274,14 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   naturalnie dzieli się na typy/errory/messaging/api/core/storage/
   relacje/queries; jeden plik ~590 linii był na granicy czytelności,
   model whole-directory (§2) sprawdziłby się dobrze.
-- [ ] **Plik główny korpusu (właściciel, 2026-08-19)** — jeden plik korpusu
+- [x] (2026-08-20) **Wpisane do spec (§2 „The main file" + zdanie w §4)** —
+  wyznaczanie przez treść: plik z dyrektywami ogólnokorpusowymi; dwa
+  takie pliki = błąd; duplikat identyczny = redundancja, różny =
+  contradiction; korpus bez dyrektyw nie ma pliku głównego (defaulty);
+  nazwa `main.hhhop` jako zalecenie, nie reguła; `additions:` jawnie
+  nie-dyrektywa. Przyszli lokatorzy (dyrektywa nazw konwencyjnych,
+  `profile:` gdy wróci) mają adres. Tooling — później. Oryginalny punkt:
+  **Plik główny korpusu (właściciel, 2026-08-19)** — jeden plik korpusu
   jest z definicji plikiem głównym; w nim mieszkają dyrektywy
   ogólnokorpusowe: `reference lang` (§4 — spec dziś nie mówi, gdzie
   dyrektywa może stać ani co przy konflikcie między plikami), definicje
@@ -1290,7 +1321,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   term zdefiniowany i nieużyty → rodzina „martwych deklaracji" wyżej).
   Skutki po decyzji: nowa podsekcja §5.x, parser, `ast.hhhop`,
   tree-sitter, fixtures.
-- [ ] **`tool` — rola zależności: czarnoskrzynkowy wykonawca spoza dziedziny
+- [x] (2026-08-20) **Wpisane do spec (§9): deklarator `tool <name> <Type>`
+  z modyfikatorem `managed`** — rola jawnie w linii składowej;
+  kontrprzykład refaktorowy w treści („wydzielona klasa to nie tool —
+  `part`/`state`"); cele w unii §8.2; tooling streszcza toole do
+  nagłówków. Tooling — później. Oryginalny punkt:
+  **`tool` — rola zależności: czarnoskrzynkowy wykonawca spoza dziedziny
   (feedback early-adoptera, 2026-08-17; interpretacja doprecyzowana przez
   właściciela 2026-08-19)** — składowa klasy, która realizuje zadania na
   zlecenie głównego obiektu całkowicie czarnoskrzynkowo, a zadania te nie
@@ -1312,7 +1348,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   domenowe w całości; graf zależności §8.2 z wagami). Skutki po decyzji:
   §8.2/§9 lub §12.9, §10, parser, `ast.hhhop`, linter, tree-sitter,
   fixtures.
-- [ ] **Oznaczanie kompozycji (feedback early-adoptera, 2026-08-17)** —
+- [x] (2026-08-20) **Wpisane do spec (§9): deklarator `part <name>
+  <Type>`** — domenowa część komponentu (typowo wydzielona refaktorem),
+  bliźniak `tool` na osi charakteru; re-ekspozycja operacji przez
+  delegaty §11.5; unia §8.2. Tooling — później. Oryginalny punkt:
+  **Oznaczanie kompozycji (feedback early-adoptera, 2026-08-17)** —
   jak opisać relację „komponent A posiada / jest zbudowany z B" (has-a):
   dziś `uses:` wyraża zależność wywołań, `state b B` pole — bez semantyki
   kompozycji (własność cyklu życia, wyłączność) dla toolingu i czytelnika.
@@ -1321,7 +1361,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   rozdzielone decyzją właściciela 2026-08-19); oba tematy dotykają grafu
   zależności §8.2. Skutki po decyzji: §8.2/§9, parser, `ast.hhhop`,
   linter, fixtures.
-- [ ] **Dependency injection — czy i jak wyrażać w spec (feedback
+- [x] (2026-08-20) **Wpisane do spec: modyfikator `supplied` (§9)** —
+  niezależny od mechanizmu wiringu (korekta właściciela: DI nie tylko
+  przez konstruktor — setter/kontener też); `supplied`+`managed` = błąd;
+  `init`-parametr ⇒ supplied implicite (§10); typy supplied w domknięciu
+  powierzchni §12.12; mechanizm wiringu nigdy nie jest kontraktem (§21).
+  Tooling — później. Oryginalny punkt:
+  **Dependency injection — czy i jak wyrażać w spec (feedback
   early-adoptera, 2026-08-17)** — `uses:` (§8.2) mówi, że komponent
   zależy, ale nie skąd zależność przychodzi (parametr `init` §10?
   kontener? fabryka? współdzielony singleton); `service` w §8 wspomina
@@ -1406,7 +1452,14 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   decyzji, co znaczy „wynik" initu. Skutki po decyzji: §10 (zdanie
   rozstrzygające), parser/linter (sekcje dozwolone pod `init`),
   fixtures.
-- [ ] **Generyki w deklaracjach hhhop (feedback l0-dart §2 + s2-serene §7,
+- [x] (2026-08-20) **Wpisane do spec: §5.10 „Type parameters"** — parametry
+  typowe na `type`/`struct` i w nagłówkach `op`/`fn`/`hlpr` (`<T, U>` po
+  nazwie); samo związanie nazwy w zakresie deklaracji — zero algebry
+  i inferencji (instancjacja = reference language); przesłanianie typu
+  korpusu = warning; `Self`/markery niewiązalne; `T extends` i `class
+  Cache<T>` zarezerwowane (§19); zdanie w §11.1, wiersz w §18. Tooling
+  (+ przepisanie l0-dart bez `ref generics` jako test) — później.
+  Oryginalny punkt: **Generyki w deklaracjach hhhop (feedback l0-dart §2 + s2-serene §7,
   2026-08-17; w l0-dart „największy zgrzyt sesji")** — v1 pozwala *użyć*
   generycznej instancji reference language (§5.1), ale nie *zadeklarować*
   własnego typu/opa parametryzowanego: `Result<T>`, `op map(r, f fn(T) ->
@@ -1428,7 +1481,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   z równością strukturalną klucza; mapowanie na target language =
   decyzja implementatora (§21). Skutki po decyzji: §4/§5 (nowy typ
   wspólny), §21.1 (profil: jak renderować), parser/linter, fixtures.
-- [ ] **Constraint lines na polach `struct` i parametrach (feedback
+- [x] (2026-08-20) **Wpisane do spec: wcięte constraint lines pod polem
+  struct (§5.4), wpisem `param` (§5.6) i wpisem `params:` (§12.13)** —
+  anonimowy constrained type, katalog i reguły §5.1 bez zmian; powtarzalny
+  blok = sygnał nazwania typu. Tooling — później. Oryginalny punkt:
+  **Constraint lines na polach `struct` i parametrach (feedback
   s2-serene §4, 2026-08-17)** — §5.1 definiuje ograniczenia tylko pod
   deklaracją `type`; naturalny odruch autora („`score integer` z `min 0`
   / `max 100` wprost na polu") formalnie nieokreślony, a obejście
@@ -1436,7 +1493,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   dopuścić linie ograniczeń pod polem struct i parametrem (te same
   tabele co §5.1). Skutki po decyzji: §5.1/§5.4/§11.2, parser,
   `ast.hhhop`, linter (zgodność z bazą), fixtures.
-- [ ] **Członek enuma jako wartość/default (feedback s2-serene §6,
+- [x] (2026-08-20) **Wpisane do spec (§11.2): default `= Enum.member`
+  (forma kwalifikowana)** — walidacja jak `const` §5.5 (enum istnieje,
+  członek istnieje, typ deklarowany się zgadza — błędy); przez §5.4
+  działa też na polach struct; gołe `= asc` jawnie nie jest formą.
+  Tooling — później. Oryginalny punkt:
+  **Członek enuma jako wartość/default (feedback s2-serene §6,
   2026-08-17)** — brak formy `= SortDirection.asc` (ani `= asc`)
   w pozycji defaultu parametru czy pola; obejście fencem
   (`= ```'asc'```) działa, ale wartość jest w pełni znana i walidowalna
@@ -1474,7 +1536,14 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   kontrast z fatalnym z wyboru ConfigurationError). Wzorzec każdego
   serwisu z wieloma niezależnymi zasobami; naturalna para z raportowaniem
   health. Skutki po decyzji: §12.x, `SectionKind`, linter, fixtures.
-- [ ] **`emit`: semantyka delivery, emisje warunkowe i sekwencyjne
+- [x] (2026-08-20) **Wpisane do spec: `emits one of:` (§12.7 — „at most
+  one, never both"; grupa = jeden wpis listy efektywnej; ciało emitujące
+  oba = błąd) + `delivery: best-effort` na `channel` (§7 — katalog
+  otwarty, `guaranteed` zarezerwowane w §19) + zdanie w §17 (handler może
+  nie odpalić — kontrakt kanału, nie bug) + „order lives in the body, not
+  in emits:"** — sekwencja emisji bez nowej składni (steps: już wiąże
+  kolejność, §12.4). Tooling — później. Oryginalny punkt:
+  **`emit`: semantyka delivery, emisje warunkowe i sekwencyjne
   (feedback liber §1.3+§1.4+§2.4, 2026-08-17)** — trzy braki jednego
   mechanizmu: (a) „dokładnie jedno z" — `patchDocument` emituje
   `DocumentCreated` ALBO `DocumentPatched`, `emits:` wyraża tylko unię
@@ -1495,7 +1564,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   na `error` — diagnostyka hurtowa, nie first-fail (message listuje
   wszystkie problemy). Skutki po decyzji: §9/§6.1, `HeaderParser`,
   `ast.hhhop`, linter, fixtures.
-- [ ] **`profile:` + `realizes` — komponent realizuje konstrukt języka
+- [ ] (Odłożone 2026-08-20 — decyzja właściciela: do drugiego przypadku
+  użycia; obejściem `ref`+`NT.`; gdy wróci — mieszka w pliku głównym §2,
+  szkic §21.2 w referacie analityka z 2026-08-20.)
+  **`profile:` + `realizes` — komponent realizuje konstrukt języka
   (feedback l0-dart §1+§5, 2026-08-17; „najciekawsze odkrycie sesji")** —
   l0-dart to dokładnie mapowanie `on fail` z §21.1 (discriminated pair),
   a hhhop nie ma jak tego zadeklarować: §21 jest nienormatywną prozą.
@@ -1513,7 +1585,9 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   implementator dostaje mapowanie normatywnie. Skutki po decyzji:
   nowa sekcja (§21/§4?), parser, `ast.hhhop`, linter, kompilat,
   fixtures.
-- [ ] **Konfiguracja jako meta-poziom — nazwać granicę w §23 (feedback
+- [ ] (Odłożone 2026-08-20 przy paczce workflow — bez decyzji, wraca
+  później.)
+  **Konfiguracja jako meta-poziom — nazwać granicę w §23 (feedback
   liber §1.1, 2026-08-17; „największa dziura")** — silnik konfigurowalny
   (datasety, views/patches/filters, queries jako DANE konfiguracji,
   nie deklaracje kodu) nie ma w hhhop konstruktu „ten komponent
@@ -1536,7 +1610,12 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   mechanicznie sprawdzalny — a w spec jest czystą prozą. Do rozważenia
   przy v2: deklaracja relacji jako odpowiednik §7 dla danych; zależne od
   rozstrzygnięcia granicy konfiguracja-jako-dane (punkt wyżej).
-- [ ] **Klasa abstrakcyjna (feedback liber §1.5, 2026-08-17)** — baza
+- [x] (2026-08-20) **Rozstrzygnięte przez reuse: `pattern` + `follows`** —
+  wykładnia w §8 (członek patternu z ciałem wiąże treścią, bez ciała =
+  obowiązek followera; pattern jako abstract base) + wpis `abstract`
+  w §23 (lustrzany do `static`; typ polimorficzny przez `interface`);
+  bez nowego słowa kluczowego. Oryginalny punkt:
+  **Klasa abstrakcyjna (feedback liber §1.5, 2026-08-17)** — baza
   niosąca implementację (cache: `buildCache`/`gather`), której subclassy
   MUSZĄ dostarczyć resztę: `interface` nie pasuje (baza ma
   implementację), `class` nie mówi „nie instancjonuj mnie, nadpisz
@@ -1558,7 +1637,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   do publicznych nagłówków (punkty wyżej — powierzchnia publiczna to
   to samo pytanie z innej strony). Rozstrzygnąć i wpisać do §23 albo
   zaprojektować deklarację eksportu.
-- [ ] **Spec-po-fakcie jako audyt — dopisać do §22 (feedback l0-dart
+- [x] (2026-08-20) **Wpisane do spec (§22): akapit „Spec-after-the-fact"**
+  — workflow działa też wstecz; obowiązki języka jako checklista audytowa;
+  dryf znaleziony przy pisaniu = metoda działa. Oryginalny punkt:
+  **Spec-po-fakcie jako audyt — dopisać do §22 (feedback l0-dart
   §4.5+§6, 2026-08-17)** — pisanie spec do istniejącego kodu zadziałało
   jak review: wymóg §6.1 „każdy wyjątek zadeklarowany" ujawnił, że
   implementacja rzuca gołe `new Error("...")` bez rozróżnialnego typu
@@ -1567,7 +1649,8 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   narzędzie audytu istniejącego kodu. Wiąże się z punktem o matchingu
   spec↔kod (wyżej — zmechanizowana wersja tego samego audytu).
   Skutki: §22 (akapit), bez zmian w toolingu.
-- [ ] **Kanał powrotny dla `IMPL` (feedback s2-serene §8, 2026-08-17)** —
+- [ ] (Odłożone 2026-08-20 — decyzja właściciela.)
+  **Kanał powrotny dla `IMPL` (feedback s2-serene §8, 2026-08-17)** —
   `IMPL` = „implementor decyduje i raportuje wybór" (§3.6, §22), ale
   język nie ma miejsca, gdzie decyzja wraca do spec; wybór ląduje
   w rozmowie/CHANGELOG, a spec zostaje z wiecznym `IMPL`. Propozycja:
@@ -1588,7 +1671,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   (scenariusz musi być zgodny z wyrażeniem protokołu — sprawdzalne).
   Skutki po decyzji: §12.5/§12.10, `SectionKind`, parser, linter,
   fixtures.
-- [ ] **`nazwa?` w formie name-only ze słownika `param` (feedback liber
+- [x] (2026-08-20) **Wpisane do spec (§11.2): `nazwa?` w formie 2** —
+  desugaring do typu słownikowego z `?` (§5.8); nadmiarowy `?` przy
+  opcjonalnym typie słownikowym redundant but legal (wzór §5.4).
+  Tooling — później. Oryginalny punkt:
+  **`nazwa?` w formie name-only ze słownika `param` (feedback liber
   §1.6, 2026-08-17)** — forma 2 (§11.2, name-only, typ ze słownika §5.6)
   nie niesie `?`: dla parametru opcjonalnego bez defaultu trzeba
   porzucić słownik i pisać pełny typ (`expectedVersion Version?`) —
