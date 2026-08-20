@@ -295,7 +295,9 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   Result<true, X>`). Do zmiany po decyzji: spec §6.3/§14, `TypeExpressionParser`
   (`lab/hhhop/parser.hhhop` + `typeExpr.mts`), fixtures w `spec/` Appendix A
   i `lab/*.hhhop`, tree-sitter.
-- [ ] **Tooling (właściciel, 2026-08-15): alarmować, gdy `call` nie ma żadnego
+- [ ] (Odłożone 2026-08-19 — czysta reguła lintera; realizacja przy
+  elemencie zbiorczym synchronizacji narzędzi.)
+  **Tooling (właściciel, 2026-08-15): alarmować, gdy `call` nie ma żadnego
   `on <Error>` / `on error`, a wołana `fn`/`op` może rzucić (`throws:`) lub zwrócić
   błąd (`Result<_, E>`)** — nieobsłużony błąd wywołania. Nowa reguła lintera
   (§6.4/§13, do §18; poziom do ustalenia — pewnie warning, w strict error?),
@@ -308,7 +310,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   zamierzoną propagacją, nie przeoczeniem. Kandydat na regułę: brak `on X` jest
   OK, gdy X ∈ `throws:` wołającego (dla wyjątków) — dla `Result` propagacja
   wymaga jawnego kroku, więc tam alarm zawsze.
-- [ ] **Decyzja właściciela (2026-08-15): `fn` automatycznie dziedziczy `throws:` z metod,
+- [x] (2026-08-19) **Spec-część już wykonana (sesja 2026-08-16): §6.2
+  „Inherited exceptions" — `fn`/`hlpr` dziedziczą tranzytywnie (cykle:
+  punkt stały), `op` nie dziedziczy po cichu (§20), analogicznie `fail
+  with` w §6.3; konsekwencja (c) pokryta przez §8.1 (api łapie wszystko).
+  Zostaje tooling: `dump`/`context` pokazują efektywne listy jako
+  odziedziczone → element zbiorczy.** Oryginalny punkt:
+  **Decyzja właściciela (2026-08-15): `fn` automatycznie dziedziczy `throws:` z metod,
   które woła** — bez konieczności wypisywania ich explicite. Efektywne `throws:`
   operacji = zadeklarowane `throws:` ∪ (`throws:` każdego celu `call` w jej
   krokach minus błędy złapane przez `on X` / `on error` przy tym `call`),
@@ -1334,7 +1342,14 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   zawiesza reguły dla komponentów, które go `follows`. Skutki po
   decyzji: §9.2/§11.3, linter (obie reguły + zakaz przeciążeń),
   fixtures, ewentualnie przepisanie lab/commander-hhhop.
-- [ ] **Delegacja operacji między komponentami + propagacja błędów bez
+- [x] (2026-08-19) **Wpisane do spec: §11.5 „Delegation: `delegates`"** —
+  delegat jako jawny członek z gołym nagłówkiem (`op search delegates
+  SearchEngine.search`, jak override §15.2); sygnatura i kontrakt z celu,
+  delta pod spodem tylko dodaje (`throws:`/`on fail`/proza); nazwa lokalna
+  może się różnić; bez `via` — droga do celu to §21/proza; cele delegacji
+  w sumie zależności §8.2; delegat na `api` musi sam spełniać §8.1.
+  Tooling (parser, linter, rozwijanie w `dump`/`context`) — później.
+  Oryginalny punkt: **Delegacja operacji między komponentami + propagacja błędów bez
   formalnego `call` (feedback s2-serene §1+§2, 2026-08-17; waga wysoka —
   spowodowały realne błędy w spec)** — SearchManager ma ~10 opów będących
   delegacjami 1:1 do SearchEngine; hhhop każe przepisać każdy ręcznie
@@ -1352,7 +1367,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   jak wywołanie" (punkt o `call`). Skutki po decyzji: nowa konstrukcja
   (§11? §15?), parser, `ast.hhhop`, linter, `dump`/`context`
   (rozwinięcie delegacji do efektywnego kontraktu), fixtures.
-- [ ] **Skrót `on * -> fail with *` dla drabinek w `api` (feedback liber
+- [x] (2026-08-19) **Wpisane do spec: `on * -> fail with *` (§6.4, wzmianka
+  w §8.1)** — tożsamościowa translacja niezłapanych wyjątków callee na
+  błędy zwracane pod tą samą nazwą; jawne `on X` mają pierwszeństwo;
+  różni się od `on error` (jedna wspólna obsługa); dla dziedziczenia §6.2
+  liczy się jak złapanie; tylko w body — nagłówek `op` nadal jawny
+  (§6.3/§20); legalne wszędzie, gdzie `on`. Tooling — później.
+  Oryginalny punkt: **Skrót `on * -> fail with *` dla drabinek w `api` (feedback liber
   cz. 4, 2026-08-17)** — reguła §8.1 („api łapie wszystkie wyjątki
   z calli") wymusiła przy 15 operacjach api drabinki `on X -> fail with
   X` mapujące 1:1 wyjątki na błędy zwracane; poprawne, ale hałaśliwe.
@@ -1361,7 +1382,11 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   pierwszeństwo jawnych `on X` obok `*`, czy `*` legalne poza `api`,
   interakcja z dziedziczeniem `throws:` (punkt wyżej). Skutki po
   decyzji: §6.4/§8.1, `StepParser`, linter, fixtures.
-- [ ] **`init` a `throws:`/`on fail` (feedback s2-serene §9,
+- [x] (2026-08-19) **Wpisane do spec (§10): `init` nosi sekcje kontraktu
+  jak op, w tym `throws:`/`throw`; `on fail` jawnie niedostępne (brak
+  typu zwracanego — nieudany init nie produkuje wartości; mapowanie na
+  konstruktor rzucający / fabrykę z resultem to §21). Tooling — później.**
+  Oryginalny punkt: **`init` a `throws:`/`on fail` (feedback s2-serene §9,
   2026-08-17)** — §10: `init` „described like an op, but defines no
   return type"; spec nie mówi, czy może mieć `throws:`/`on fail`,
   a konstrukcja bywa zawodna (Meilisearch.init: zły host, zła
