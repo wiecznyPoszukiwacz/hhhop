@@ -1,5 +1,8 @@
 # Feedback z sesji: spec Libera w hhhop v1
 
+> Striage'owane do `lab/hhhop/TODO.md` / `spec/hhhop-gray-areas.md`
+> 2026-08-19; plik pozostaje jako notatka źródłowa sesji.
+
 **Data**: 2026-08-17
 **Źródło**: napisanie pełnej specyfikacji Libera (`liber/spec/liber.hhhop`, ~590 linii)
 na podstawie `hhhop-spec-v1.md`. Liber — silnik dokumentów/relacji VCC Studio:

@@ -594,6 +594,28 @@ may (or must, where the contract demands it) describe per-error handling with
 `on error` is the catch-all. `fail with X` means "return error `X` as the
 operation's failure outcome" (§6.3).
 
+**Identity mapping: `on * -> fail with *`.** When handling is a pure 1:1
+translation — every exception the callee may throw becomes the caller's
+returned error of the same name — the ladder collapses into one line:
+
+```
+		steps:
+			call .tryToStore()
+				on ConnectionError -> fail with ExtraError
+				on * -> fail with *
+```
+
+`on *` covers every exception of the callee not caught by an explicit
+`on X` at the same call; explicit lines take precedence. It differs from
+`on error`: the catch-all gives all errors one shared handling, while
+`on *` translates each exception separately, preserving its identity.
+For the inherited-exception rule (§6.2) `on *` counts as catching
+everything it covers — the exceptions leave as returned errors instead.
+The shorthand loosens nothing in §6.3/§20: an `op` still lists every
+error it can return in its `on fail` header; `on * -> fail with *` only
+replaces the body ladder, and tooling can compare the header against the
+effective exception lists of the operation's calls.
+
 ## 7. Messaging: bus, channel, event
 
 Three declarations describe event-driven communication, from infrastructure to
@@ -738,7 +760,8 @@ imposes hard restrictions:
   (see `convert` in §13).
 - **No `throw` / `throws:`.** An exception cannot travel across a runtime
   boundary. Exceptions arriving from the operation's `call`s must therefore
-  all be caught (`on X` / `on error`, §6.2).
+  all be caught (`on X` / `on error` / `on *`, §6.4). When the mapping is
+  1:1, `on * -> fail with *` (§6.4) collapses the per-exception ladder.
 - **No `deferred`.** A promise (or its equivalent) does not survive the
   environment boundary; asynchrony of the transport is not part of the
   operation's contract (§14).
@@ -757,8 +780,9 @@ A dependency on another component is declared in either of two ways:
 - `call D.method()` in a body — marks a concrete use.
 
 Both carry the same information; the component's full dependency list is the
-union of its `uses:` section and the targets of its `call` and `use` steps
-(§13; `self` and `super` aside). Naming the same dependency both in `uses:`
+union of its `uses:` section, the targets of its `call` and `use` steps
+(§13; `self` and `super` aside), and the targets of its delegates (§11.5).
+Naming the same dependency both in `uses:`
 and in the body is redundant — a **warning** (§18). A component with no
 dependencies may state so explicitly:
 
@@ -834,7 +858,13 @@ normal, and the `param` dictionary (§5.6) actively encourages it.
 - **`init(...)`** — brings a new instance into a usable state. Described like an
   `op`, but defines no return type. This is a statement of intent only: the
   mechanism by which instances come into existence — constructor, factory,
-  dependency injection — is the implementor's decision (§21).
+  dependency injection — is the implementor's decision (§21). Like an `op`,
+  `init` may carry contract sections (§12), including `throws:` — a
+  construction that can fail throws, and a body `throw X` is legal. `on
+  fail` is not available: with no return type there is no result to carry
+  the failure — a failed `init` produces no instance; whether the target
+  surfaces that as a throwing constructor or a result-returning factory is
+  part of the same §21 decision.
 - **`deinit()`** — releases the instance and its resources. Defines neither
   parameters nor a return type. The mechanism is likewise the implementor's
   decision (§21); if the target language offers none, consult the project
@@ -961,6 +991,47 @@ a snapshot. This is the default, so there is no `copy` keyword. With
 `deferred`, time comes before identity: `-> deferred view Char[]` (§14).
 TypeScript's `readonly` in the type is allowed verbatim as a complement — it
 says "do not mutate", not "live vs snapshot".
+
+### 11.5 Delegation: `delegates`
+
+When an operation forwards 1:1 to an operation of a dependency, redeclaring
+the whole contract by hand invites drift — a signature or exception changed
+in the target silently diverges from the copy. A **delegate** declares the
+forwarding instead:
+
+```
+class SearchManager
+	uses: SearchEngine
+
+	op search delegates SearchEngine.search
+	op update delegates SearchEngine.update
+		on fail NoIndexForDataset
+		~ resolves the engine for the dataset before delegating
+```
+
+The delegate's header is **bare** — no parameters, no return type, like an
+override header (§15.2): the signature and the contract — parameters, return
+type, `throws:`, `on fail`, `effects:`, `deferred`, `view` — are those of
+the target. The local name may differ from the target's
+(`op registerDocument delegates SearchEngine.register`).
+
+Under the delegate the author may add a **delta**: prose, and additional
+`throws:` or `on fail` entries (a lookup that finds the target instance can
+fail on its own). The delta only ever adds; to change anything the target
+declares — narrow a signature, reshape steps — write a regular operation
+with a `call` instead of a delegate.
+
+Both `op` and `fn` can delegate. A delegating `op` satisfies §20's
+explicitness through the reference: its public contract is the target's
+contract plus the delta, and tooling (`dump`, `context`, a compiled
+public view) presents delegates expanded. How the implementation reaches the
+target instance — a stored reference, a lookup, an injected factory — is
+the implementor's decision (§21); when the route matters contractually,
+state it in the delta's prose.
+
+Delegation targets count as dependencies: the union in §8.2 includes them.
+An `api` operation may delegate only when the target's contract satisfies
+§8.1's restrictions itself.
 
 ## 12. Contract sections
 
@@ -1165,6 +1236,35 @@ the operation's execution MUST be logged; what and how is the
 implementation's choice. Logging is an effect, so `logs:` alongside
 `guarantees purity` is a **contradiction** — the natural pairing for a
 business-pure operation that must log is `guarantees semi-purity` (§12.2).
+
+### 12.12 `visibility:` — component level
+
+A component-level section naming the component's place in the product's
+public surface:
+
+```
+class SearchManager
+	visibility: public
+```
+
+Two values exist today: `public` — the component belongs to the surface
+offered to the product's consumers; `internal` — it exists for the
+product's own components. **Without the section a component is
+`internal`** — the safe direction: a forgotten marker keeps a component
+out of the published surface, where the gap is noticed, rather than
+leaking it silently. Having `op`s proves nothing here: an internal
+component serves its `op`s to other components of the same product.
+`api` and `app` are public by nature and need no section; `visibility:
+internal` on either is a contradiction (an error). Visibility is a
+section rather than a header keyword so future levels (per-package,
+per-consumer) can extend it without touching component headers.
+
+The surface **closes transitively**: every type, error, and event
+reachable from a public component's headers — parameter and return
+types, `on fail` lists, event payloads — belongs to the surface
+automatically, without being marked. Tooling that builds a
+public-headers view of the corpus selects the public components plus
+this closure.
 
 ## 13. The steps vocabulary
 
