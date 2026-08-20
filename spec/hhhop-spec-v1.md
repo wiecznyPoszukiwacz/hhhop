@@ -1023,8 +1023,8 @@ with a `call` instead of a delegate.
 
 Both `op` and `fn` can delegate. A delegating `op` satisfies §20's
 explicitness through the reference: its public contract is the target's
-contract plus the delta, and tooling (`dump`, `context`, the §22 compile
-step) presents delegates expanded. How the implementation reaches the
+contract plus the delta, and tooling (`dump`, `context`, a compiled
+public view) presents delegates expanded. How the implementation reaches the
 target instance — a stored reference, a lookup, an injected factory — is
 the implementor's decision (§21); when the route matters contractually,
 state it in the delta's prose.
@@ -1236,6 +1236,35 @@ the operation's execution MUST be logged; what and how is the
 implementation's choice. Logging is an effect, so `logs:` alongside
 `guarantees purity` is a **contradiction** — the natural pairing for a
 business-pure operation that must log is `guarantees semi-purity` (§12.2).
+
+### 12.12 `visibility:` — component level
+
+A component-level section naming the component's place in the product's
+public surface:
+
+```
+class SearchManager
+	visibility: public
+```
+
+Two values exist today: `public` — the component belongs to the surface
+offered to the product's consumers; `internal` — it exists for the
+product's own components. **Without the section a component is
+`internal`** — the safe direction: a forgotten marker keeps a component
+out of the published surface, where the gap is noticed, rather than
+leaking it silently. Having `op`s proves nothing here: an internal
+component serves its `op`s to other components of the same product.
+`api` and `app` are public by nature and need no section; `visibility:
+internal` on either is a contradiction (an error). Visibility is a
+section rather than a header keyword so future levels (per-package,
+per-consumer) can extend it without touching component headers.
+
+The surface **closes transitively**: every type, error, and event
+reachable from a public component's headers — parameter and return
+types, `on fail` lists, event payloads — belongs to the surface
+automatically, without being marked. Tooling that builds a
+public-headers view of the corpus selects the public components plus
+this closure.
 
 ## 13. The steps vocabulary
 

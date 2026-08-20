@@ -1129,7 +1129,13 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   `hhhop-cli` (`compile`, albo rozwinięcie `context`), relacja do
   `dump`/`report`/`context` do ustalenia, aktualizacja `spec/hhhop-spec-v1-ai.md`
   jako źródła szablonów preambuły, §22 (workflow) o krok kompilacji.
-- [ ] **Widoczność komponentu: private/internal vs public (feedback
+- [x] (2026-08-20) **Wpisane do spec: §12.12 `visibility:` (sekcja
+  komponentowa)** — wartości `public`/`internal`, default internal
+  (bezpieczny kierunek błędu); `api`/`app` publiczne z natury (`internal`
+  na nich = błąd); powierzchnia domyka się tranzytywnie po
+  typach/errorach/eventach; sekcja (nie słowo w nagłówku) dla
+  rozszerzalności. Tooling — później. Oryginalny punkt:
+  **Widoczność komponentu: private/internal vs public (feedback
   early-adoptera, 2026-08-18)** — nie da się oznaczyć komponentu jako
   „prywatnego"/internal; przy budowaniu publicznych nagłówków heurystyka
   „publiczny = każdy komponent z `op`" bywa fałszywa (komponent wewnętrzny
@@ -1139,7 +1145,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   tam widoczność członka, tu komponentu) i tabeli rodzajów §8 (B.3 — kryterium
   „model wywołania"). Konsument: kompilacja do publicznych nagłówków (punkt
   `hhhop compile` wyżej i punkt o selekcji nagłówków niżej), `report`/`context`.
-- [ ] **Kompilacja do publicznych nagłówków (feedback early-adoptera,
+- [ ] (Adnotacja 2026-08-20: kryterium selekcji rozstrzygnięte — §12.12
+  `visibility: public` + `api`/`app` + domknięcie tranzytywne; zostaje
+  czysty tooling.)
+  **Kompilacja do publicznych nagłówków (feedback early-adoptera,
   2026-08-18)** — drugi wariant kompilatu obok `hhhop compile` (tamten: pełny
   dokument dla implementatora; ten: publiczna powierzchnia dla
   klienta/integratora): tylko `api` i komponenty publiczne — kryterium
@@ -1253,7 +1262,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   głównym to błąd, relacja do §2 (model katalogowy „provisional").
   Skutki po decyzji: §2/§4, parser (miejsce dyrektyw), linter
   (dyrektywa poza plikiem głównym, konflikt), `report`/`context`.
-- [ ] **Raportowanie nieużywanych typów i errorów (feedback early-adoptera,
+- [ ] (Adnotacja 2026-08-20: definicja „nieużywany" = poza domknięciem
+  powierzchni §12.12 i poza użyciami wewnętrznymi — fałszywe alarmy dla
+  typów `api` rozwiązane; zostaje czysty linter.)
+  **Raportowanie nieużywanych typów i errorów (feedback early-adoptera,
   2026-08-17)** — deklaracja `type`/`struct`/`enum`/`error`, do której nic
   w korpusie się nie odwołuje (pola, parametry, `throws:`/`on fail`,
   payloady eventów, …), powinna być raportowana. Rodzina „martwych
@@ -1534,7 +1546,10 @@ wypłynie). Plik `.md`, więc nie jest czytany jako część specu (§2 zbiera t
   legalny — czym się różni od „ciało w prozie"?). Skutki po decyzji:
   §8/§15, parser, linter (instancjacja abstrakcyjnej w krokach?),
   fixtures.
-- [ ] **Powierzchnia modułu / barrel re-export (feedback l0-dart §4.3,
+- [ ] (Adnotacja 2026-08-20: częściowo pokryte przez §12.12 — publiczność
+  komponentu wyrażalna; nierozstrzygnięte zostaje samo re-eksportowanie
+  cudzego typu jako obietnica kontraktowa.)
+  **Powierzchnia modułu / barrel re-export (feedback l0-dart §4.3,
   2026-08-17)** — `index.mts` re-eksportuje `CannonError`: kontraktowa
   obietnica („konsument nie musi zależeć od l0-cannon bezpośrednio"),
   której hhhop nie ma gdzie zapisać poza prozą. Pytanie pierwotne: czy
