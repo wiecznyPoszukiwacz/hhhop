@@ -51,8 +51,8 @@ hhhop is designed around an asymmetric pair of roles:
   programmers' habits: TypeScript type syntax, design-by-contract vocabulary,
   classic OOP keywords. A reader who knows TypeScript should read hhhop
   "for free". Original inventions are limited to areas where no established
-  notation exists (prose markers, labels, placeholders (`TBD`, `IMPL`, `IDC`,
-  `IDK`, `PICK`, `REF`, `NT`), contract sections).
+  notation exists (prose markers, labels, placeholders (§3.6), contract
+  sections).
 
 A consequence used throughout this document: **where TypeScript has a settled
 notation, hhhop takes it verbatim** (`|` unions, `?` optionality, `Map<K, V>`,
@@ -268,8 +268,8 @@ As a corpus-wide directive, `reference lang` lives in the corpus's main
 file (§2).
 
 **Common types.** Regardless of the reference language, the following are always
-valid: `bool`, `integer`, `float`, `string`, `Array<T>`, `T[]`, `fn() -> void`
-(function types, written with `->`).
+valid: `bool`, `integer`, `float`, `string`, `void`, `Array<T>`, `T[]`,
+`fn() -> void` (function types, written with `->`).
 
 **The spec-level map: `Dict<K, V>`.** `Dict<K, V>` is a common type as
 well: a finite mapping from keys to values whose key equality is
@@ -296,7 +296,19 @@ itself. To speak about a collection *of* functions, use the generic form:
 Type names start with a **capital letter**; parameter and property names start
 with a lowercase one (constants stay SCREAMING_CASE, §5.5). This is normative —
 a bare word's case immediately tells type from name, for the reader and for
-tooling alike. A recommendation, not a rule: name array-typed fields
+tooling alike.
+
+**The rule binds the names the corpus declares** — those of a `type`,
+`struct`, `enum`, `error`, `term`, and of a component — not the ones it
+borrows. The common types of §4 (`bool`, `integer`, `float`, `string`,
+`void`) and every type the reference language brings with it (`object`,
+`never`, literal types such as `true`, and their kin) keep the spelling
+they have there, lowercase included; so do the type constructor `fn` (§4)
+and the return type `self` (§5.9). For tooling the test is therefore the
+catalog, not the case: a lowercase word in a type position is a type when
+§4 accounts for it, and a name otherwise.
+
+A recommendation, not a rule: name array-typed fields
 and parameters in the plural (`items Item[]`, `lines LogicalLine[]`) —
 English irregulars (`children`, `data`) are why no tool will ever enforce it.
 
@@ -458,8 +470,7 @@ const DEFAULT_CONFIG Config
 Scalars keep the plain forms above (`= 100`, `= 'abc'`). JSON is the one
 deliberate departure from "no special characters": it buys validation against
 the declared type for free (`string[]` ↔ an array of strings, a `struct` ↔ an
-object with its fields, an enum member ↔ its name as a string). YAML was
-considered and rejected — a second parser and its guessing pitfalls.
+object with its fields, an enum member ↔ its name as a string).
 A value that does not parse, does not match the declared type, or violates
 its constraints (§5.1) is an **error** — a constant's value is fully known,
 so everything about it is checkable.
@@ -808,7 +819,7 @@ class as a literal code artifact:
 | `component` | a technically unspecified part of the system |
 | `executable` | a binary to run |
 | `service` | a long-lived, single-responsibility instance called in-process by other components (e.g. wired via DI) |
-| `utility` | a container of pure, stateless functions — no instance; it declares no `state`, `prop`, `readonly`, `init` or `deinit` |
+| `utility` | a container of pure, stateless functions — no instance; see below |
 | `external` | a module from outside the project (an npm package, …) — opaque by design; see below |
 | `pattern` | a project-level pattern template — never instantiated, absent from the dependency graph; exists only to be adopted with `follows` (§15.1) |
 | `app` | the application being written, as a whole — the root of the dependency graph; at most one per corpus; see below |
@@ -821,6 +832,17 @@ from this table — a rule stated for components applies to `class`, `api`,
 if it declared `guarantees purity` — writing it out is redundant, and an
 `effects:` section, an `emits:` section, or a body `emit` in a `utility`
 member is a **contradiction** (§12.3).
+
+A `utility` has **no instance and no state**, so every construct that
+presupposes either is a **contradiction** in it: the property declarators
+`state`, `prop`, `readonly`, `tool` and `part` (§9), the lifecycle members
+`init` and `deinit` (§10), and the component-level sections that speak of a
+life between calls — `invariants:` (§12.8, "between any two `op`
+invocations"), `protocol:` (§12.10, a temporal contract), `states:` with
+`state is` and `transition to` (§16), and `listens:` with its `when`
+handlers (§17). What remains is what a container of functions needs:
+`op`/`fn`/`hlpr` members, the contract sections of §12, and `uses:` (§8.2) —
+a pure function may still call another.
 
 Directly under the component header, prose is welcome as the component's
 **description**. Describe the component's task and purpose in at most four
@@ -949,6 +971,9 @@ imposes hard restrictions:
 - **No `view`.** A live view of component state does not survive
   serialization; an `api` result is inherently a snapshot the caller owns
   (§11.4).
+- **No `-> self`.** The receiver is an identity, and identity does not
+  survive serialization; the caller holds a copy, never the object the
+  operation ran on (§5.9).
 - **No `&` parameters.** The operation receives a serialized copy, so a
   mutation could never reach the caller's object (§11.2).
 
@@ -964,17 +989,23 @@ Both carry the same information; the component's full dependency list is the
 union of its `uses:` section, the targets of its `call` and `use` steps
 (§13; `self` and `super` aside), the targets of its delegates (§11.5),
 and the types of its `tool` and `part` members (§9).
-Naming the same dependency both in `uses:`
-and in the body is redundant — a **warning** (§18). A component with no
-dependencies may state so explicitly:
+Naming the same dependency in `uses:` and again anywhere the union above
+draws from — a body `call` or `use`, a delegate, a `tool` or `part`
+member — is redundant, a **warning** (§18), exactly as with
+`throws:`/`throw` (§6.2) and `emits:`/`emit` (§12.7). Any one of them
+suffices: nothing in a body or a member declaration obliges the author to
+add a `uses:` entry.
+A component with no dependencies may state so explicitly:
 
 ```
 class LimitedCart extends ShoppingCart
 	uses: none
 ```
 
-A missing `uses:` section is a **warning** in the linter's strict mode. Tooling
-derives the component dependency graph from the union above.
+A component whose dependency list comes out empty — no `uses:` section and
+nothing in the body to derive one from — is a **warning** in the linter's
+strict mode; `uses: none` settles it. Tooling derives the component
+dependency graph from the union above.
 
 ## 9. Properties
 
@@ -1078,24 +1109,26 @@ normal, and the `param` dictionary (§5.6) actively encourages it.
 ```
 
 - **`init(...)`** — brings a new instance into a usable state. Described like an
-  `op`, but defines no return type. This is a statement of intent only: the
+  `op`, but declares no return type at all — not even the implicit `-> void`
+  of §11.1. This is a statement of intent only: the
   mechanism by which instances come into existence — constructor, factory,
   dependency injection — is the implementor's decision (§21). Like an `op`,
   `init` may carry contract sections (§12), including `throws:` — a
   construction that can fail throws, and a body `throw X` is legal. `on
-  fail` is not available: with no return type there is no result to carry
-  the failure — a failed `init` produces no instance; whether the target
-  surfaces that as a throwing constructor or a result-returning factory is
-  part of the same §21 decision.
+  fail` is not available: what `init` produces is an instance, not a value
+  returned to the caller, so a failed construction leaves nothing to carry
+  the failure back — whether the target surfaces that as a throwing
+  constructor or a result-returning factory is part of the same §21
+  decision.
   A dependency listed among `init`'s parameters is thereby **supplied**
   (§9): the caller provides a ready instance, and the component neither
   creates nor closes it.
-- **`deinit()`** — releases the instance and its resources. Defines neither
-  parameters nor a return type. The mechanism is likewise the implementor's
-  decision (§21); if the target language offers none, consult the project
-  owner. Tooling: a component with a `deinit` should carry that in its metadata —
-  e.g. JavaScript requires declaring such objects with `using` instead of
-  `const`/`let`.
+- **`deinit()`** — releases the instance and its resources. Declares neither
+  parameters nor a return type — not even the implicit `-> void` of §11.1.
+  The mechanism is likewise the implementor's decision (§21); if the target
+  language offers none, consult the project owner. Tooling: a component with
+  a `deinit` should carry that in its metadata — e.g. JavaScript requires
+  declaring such objects with `using` instead of `const`/`let`.
 
 ## 11. Operations and functions
 
@@ -1265,7 +1298,7 @@ fail on its own). The delta only ever adds; to change anything the target
 declares — narrow a signature, reshape steps — write a regular operation
 with a `call` instead of a delegate.
 
-Both `op` and `fn` can delegate. A delegating `op` satisfies §20's
+`op`, `fn` and `hlpr` can all delegate. A delegating `op` satisfies §20's
 explicitness through the reference: its public contract is the target's
 contract plus the delta, and tooling (`dump`, `context`, a compiled
 public view) presents delegates expanded. How the implementation reaches the
@@ -1357,8 +1390,8 @@ Interaction with purity:
   then describes the technical effects (`~ writes to the audit log`) while
   `semi-purity` says the business state is untouched.
 - An operation with *none* of `effects:`, `guarantees purity`,
-  `guarantees semi-purity` — **diagnostic** (error or warning; severity to be
-  settled, see Appendix B).
+  `guarantees semi-purity` — a **warning** whose severity is still under
+  review (Appendix B).
 
 ### 12.4 `steps:`, `must:`, `should:` — three binding strengths
 
@@ -1388,21 +1421,30 @@ Inputs and expected results, as prose or literals:
 			~ validateItemId('non-existent') -> false
 ```
 
-At **component level**, `example:` holds a worked **scenario**:
-operation calls with concrete data, in order, each line a call step
-(§13) with an optional `-> <expected>` tail stating the expected
-result — the same arrow the per-op form uses. A label line (§3.5) names
-a scenario and starts a new one, so several scenarios live under one
-section:
+At **component level**, `example:` holds worked **scenarios**. A
+`scenario <Name>` line opens one and names it; its calls are its indented
+block — operation calls with concrete data, in order, each line a call
+step (§13) with an optional `-> <expected>` tail stating the expected
+result, the same arrow the per-op form uses. Several scenarios live
+under one section:
 
 ```
 class SearchManager
 	example:
-		#RegisterThenSearch
-		.registerSearchEngine(~ an engine indexing dataset ds)
-		.registerDocument(ds, doc)
-		.search(ds, 'hello') -> ~ exactly one hit: doc
+		scenario RegisterThenSearch
+			.registerSearchEngine(~ an engine indexing dataset ds)
+			.registerDocument(ds, doc)
+			.search(ds, 'hello') -> ~ exactly one hit: doc
 ```
+
+The name is the scenario's own — a word, unique among the component's
+scenarios; it lives in its own namespace, so it never collides with a
+type or a member, as a `param` name does not (§5.6). Prose directly
+under the `scenario` header says what the run is meant to show; a label
+(§3.5) on a call step inside the block labels that step, as a label does
+everywhere else. A component-level `example:` holds `scenario` blocks
+and prose and nothing else — a call step standing outside a scenario is
+an **error**, and so is a `scenario` without a name.
 
 A scenario is a claim about the component, so it is checked against what
 the component declares: every called name must be an `op` of the
@@ -1544,7 +1586,7 @@ out of the published surface, where the gap is noticed, rather than
 leaking it silently. Having `op`s proves nothing here: an internal
 component serves its `op`s to other components of the same product.
 `api` and `app` are public by nature and need no section; `visibility:
-internal` on either is a contradiction (an error). Visibility is a
+internal` on either is a **contradiction**. Visibility is a
 section rather than a header keyword so future levels (per-package,
 per-consumer) can extend it without touching component headers.
 
@@ -1608,13 +1650,10 @@ on it accordingly. Without the section an item is simply part of the
 contract — there is no `stable` value to write. An **empty** `stage:` is
 an error, and so is a value outside this list; stage is a section rather
 than a header keyword for the same reason as `visibility:` (§12.12) —
-future values (`since <version>`, §19) can extend it without touching
-headers.
+here the future value is `since <version>` (§19).
 
 Tooling: `report` inventories `planned` and `experimental` items; a
-spec↔code comparison reads `planned` as "expected to be missing" — the
-mirror image of the additions policy (§20.1), which guards the other
-direction.
+spec↔code comparison reads `planned` as "expected to be missing" (§22).
 
 ## 13. The steps vocabulary
 
@@ -1627,7 +1666,7 @@ of formal phrases; anything else is prose (with optional `~`, §3.3).
 | `call .method(args)` | same — `self` is optional, a leading dot suffices |
 | `call dependency.method(args)` | invoke a dependency's method (§8.2) |
 | `use <component>` | the implementation draws on this dependency here, method unspecified — a step above `call`; optional trailing prose adds context (`use Logger ~ for the audit trail`); no `on X`, and inherited exceptions (§6.2) do not flow through it |
-| `convert x to Type` | convert a value from a primitive to a complex type; the implementor must handle casting **and validation** |
+| `convert x to Type` | convert a value from a primitive to a complex type; the implementor must handle casting **and validation**. From this step on `x` is of `Type` — the name is rebound, and later steps rely on the narrower type |
 | `if <condition>` / `else` | branching; the condition may be formal, prose (`if ~ credentials valid`), or a fence (§3.4) |
 | `if <condition> -> <action>` | single-line conditional action |
 | `iterate over <xs> as <x>` | loop over `<xs>` — a known identifier or prose — with the loop's body indented underneath (like under `if`); `as <x>` is optional and names the element |
@@ -1804,8 +1843,9 @@ A handler may carry a **filter**: `if <cond>` after the parameter list, where
 the condition is formal, prose, or a fence, as anywhere a condition is
 expected (§3.3, §3.4).
 The same event may have several `when` handlers with different filters —
-this is the one member that may be duplicated. On arrival, **every** handler
-whose filter holds runs, in source order; a `when` without `if` matches every
+the one repetition of a member name that is neither a collision (§9.2) nor
+an overload (§11.3). On arrival, **every** handler whose filter holds runs,
+in source order; a `when` without `if` matches every
 event. If no handler matches, the event is **ignored** by this component.
 On a channel declared `delivery: best-effort` (§7), a handler may also
 never fire for an event that was emitted — missing is part of the
@@ -1829,44 +1869,71 @@ can never fire — dead code, a **warning**.
 
 Rules stated throughout this document, collected for tooling authors.
 
+There are two severities: **error** and **warning**. Where the document
+calls a combination of declarations a **contradiction** — two statements
+that cannot both hold, such as `effects:` under `guarantees purity`
+(§12.3) — the word names the *kind* of the defect, not a third severity:
+every contradiction is an error, and appears in the table below.
+
 **Errors**
 
 | Rule | Section |
 |---|---|
-| referenced type, error, event, channel, bus, or `ref` note is not declared | §5–§7 |
+| referenced type, error, event, channel, bus, `ref` note, `param` entry, component, or `pattern` is not declared | §5–§8 |
+| two files carrying a corpus-wide directive; a directive repeated with a different value | §2 |
 | duplicate label definition; `SEE` reference to an undefined label | §3.5 |
-| `pattern` referenced outside `follows` (`uses:`, `call`/`use` target, `extends`/`implements`/`satisfies`) | §8 |
-| repeated enum member name; repeated struct field name | §5.3, §5.4 |
 | a marker word (`TBD`, `IMPL`, `IDC`, `IDK`, `PICK`, `REF`, `NT`, `SEE`) declared as an identifier | §3.6 |
-| `state is <name>` naming a state outside the component's state graph | §16 |
-| `protocol:` expression naming an operation the component neither declares nor inherits | §12.10 |
-| empty `deprecated:` section (no replacement described) | §12.6 |
-| `const` value that does not parse, mismatches the declared type, or violates its constraints | §5.5 |
-| cycle in the `extends`/`implements`/`follows` graph | §15.1 |
+| repeated enum member name; repeated struct field name | §5.3, §5.4 |
 | `enum` base other than `string` or `integer` | §5.3 |
+| `const` value that does not parse, mismatches the declared type, or violates its constraints | §5.5 |
+| a `param` name resolving to entries of different types in several files | §5.6 |
+| `self` return type in a union or combined with `view` | §5.9 |
+| `Self` or a marker word bound as a type parameter | §5.10 |
+| the same word declared for two `term`s in one scope | §5.11 |
+| `pattern` referenced outside `follows` (`uses:`, `call`/`use` target, `extends`/`implements`/`satisfies`) | §8 |
 | second `app` declaration in the corpus | §8 |
 | `app` referenced as a dependency (`uses:`, `call`/`use` target, `extends`/`implements`/`satisfies`) | §8 |
 | environment-event `when` handler outside `app` | §8 |
-| redeclared property name; `fn`/`op`/`hlpr` named like a property; parameter named like a member | §9.2 |
+| `utility` declaring anything that presupposes an instance or state — `effects:`, `emits:`, a body `emit`, a §9 property declarator, `init`/`deinit`, `invariants:`, `protocol:`, `states:`, `listens:`/`when` | §8 |
+| a `continued` fragment repeating what the head declares; a `continued` fragment whose head does not exist | §8 |
+| `api` op that is `deferred`, returns a `view` or `self`, takes a `&` parameter, uses a non-serializable parameter or return type, or throws | §8.1 |
 | `set` section under `readonly` | §9 |
-| `effects:` combined with `guarantees purity`; `purity` combined with `semi-purity` | §12.3 |
+| `supplied` and `managed` on one member | §9 |
+| redeclared property name; `fn`/`op`/`hlpr` named like a property; parameter named like a member | §9.2 |
+| `never` in a union or after `deferred`; a formal `return` step in a `-> never` operation | §11.1 |
+| qualified enum member whose enum is undeclared, whose member does not exist, or whose enum is not the declared type | §11.2 |
 | overloaded `fn`/`hlpr`/`op` headers not grouped | §11.3 |
-| `super.method()` when `method` is not overridden in this class | §15.2 |
+| `uses: none` alongside named entries | §12 |
+| `effects:` combined with `guarantees purity`; `purity` combined with `semi-purity` | §12.3 |
+| component-level `example:` scenario the `protocol:` expression rejects | §12.5 |
+| call step in a component-level `example:` standing outside a `scenario` block | §12.5 |
+| `scenario` without a name | §12.5 |
+| repeated `scenario` name within one component | §12.5 |
+| empty `deprecated:` section (no replacement described) | §12.6 |
+| a body emitting two events of one `one of` group in the same run | §12.7 |
+| `protocol:` expression naming an operation the component neither declares nor inherits | §12.10 |
+| `logs:` alongside `guarantees purity` | §12.11 |
+| `visibility: internal` on an `api` or an `app` | §12.12 |
+| `params:` entry naming no parameter of the operation's header | §12.13 |
+| `stage: planned` alongside `deprecated:` | §12.14 |
+| empty `stage:` section; a `stage:` value outside the defined list | §12.14 |
 | non-`deferred` function `call`s a `deferred` one (outside `api` ops) | §14 |
-| `api` op that is `deferred`, returns a `view` or `self`, takes a `&` parameter, uses complex types, or throws | §8.1 |
+| cycle in the `extends`/`implements`/`follows` graph | §15.1 |
+| `super.method()` when `method` is not overridden in this class | §15.2 |
 | override header that repeats parameters or return type | §15.2 |
 | `steps:` inside an `interface` | §15.3 |
-| `never` in a union or after `deferred`; a formal `return` step in a `-> never` operation | §11.1 |
-| `self` return type in a union or combined with `view` | §5.9 |
+| `state is <name>` naming a state outside the component's state graph | §16 |
+| two different additions policies for the same element in one scope | §20.1 |
 
 **Warnings**
 
 | Rule | Section |
 |---|---|
-| missing `uses:` section (strict mode) | §8.2 |
-| operation with neither `effects:` nor `guarantees purity` (severity TBD) | §12.3 |
+| `Record` whose key type the reference language rejects, or a `Map` keyed by a compound type — use `Dict` | §4 |
+| empty dependency list with no `uses: none` (strict mode) | §8.2 |
+| operation with none of `effects:`, `guarantees purity`, `guarantees semi-purity` (severity TBD) | §12.3 |
 | same error in `throws:` and a body `throw`; same event in `emits:` and a body `emit`; same channel in `listens:` and a `when`; same transition in `states:` and a body `transition to`; in `fn`/`hlpr`: same error in `on fail` and a body `fail with` | §12.7, §16, §17, §6.3 |
-| same dependency in `uses:` and a body `call` | §8.2 |
+| same dependency in `uses:` and anywhere else the dependency union draws from | §8.2 |
 | `otherwise` handler alongside an unfiltered `when` for the same event (can never fire) | §17 |
 | type parameter shadowing a declared corpus type | §5.10 |
 
@@ -1881,12 +1948,12 @@ Rules stated throughout this document, collected for tooling authors.
 
 Explicitly outside v1:
 
-- the `since <version>` value of `stage:` (§12.14) — the section exists;
-  the corpus versioning it presumes does not;
-- `import` (§2) — the keyword is reserved.
+- `import` (§2) — the keyword is reserved;
 - constraints on type parameters (`T extends …`, §5.10) and parametric
   components (`class Cache<T>`);
 - `guaranteed` delivery on channels (§7);
+- the `since <version>` value of `stage:` (§12.14) — the section exists,
+  the corpus versioning it presumes does not.
 
 ---
 
@@ -2083,11 +2150,13 @@ error WriteError
 error ConnectionError
 	~ storage is unreachable
 
-class ShoppingCart
-	uses: none
+external CartDb
+	op write(items Item[]) -> bool
 
+class ShoppingCart
 	state contents Item[]
 	readonly version integer
+	tool db CartDb supplied
 
 	invariants:
 		#NoDuplicates no two items in contents share an id

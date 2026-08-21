@@ -1,6 +1,7 @@
 # Notatka z sesji: spec.hhhop dla biblioteki l0-dart (2026-08-17)
 
-> Striage'owane do `lab/hhhop/TODO.md` / `spec/hhhop-gray-areas.md`
+> Striage'owane do `lab/hhhop/TODO-spec.md` / `lab/hhhop/TODO-tooling.md` /
+> `spec/hhhop-gray-areas.md`
 > 2026-08-19; plik pozostaje jako notatka źródłowa sesji.
 
 Kontekst: próba opisania w hhhop realnej, istniejącej biblioteki
