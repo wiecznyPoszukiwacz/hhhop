@@ -75,6 +75,20 @@ supported.
   and a top-level `additions:` section (§20.1) covers only its own file.
   Everything else ignores file boundaries.
 
+**The main file.** Directives that speak for the corpus as a whole —
+`reference lang` (§4) and future corpus-wide directives — live together
+in a single file, the corpus's **main file**. The main file is
+designated by content, not by name: whichever file carries a corpus-wide
+directive is the main file. Two files carrying such directives is an
+**error**; within the main file, repeating a directive with the same
+value is a permitted redundancy (as in §5.6), with a different value a
+**contradiction**. A corpus whose files carry no directives simply has
+no main file — every directive takes its default. A recommendation, not
+a rule: name the main file `main.hhhop`, so a reader finds it without
+searching. A top-level `additions:` section (§20.1) is deliberately
+*not* a corpus-wide directive — it covers its own file wherever it
+stands.
+
 ## 3. Lexical conventions
 
 ### 3.1 Blocks and indentation
@@ -106,6 +120,24 @@ guarantees:
 
 The tilde is **optional** when the linter has no doubt the line is prose. Prose
 may also appear inline where a condition is expected (see §13).
+
+Prose may also **trail** a declaration line whose last element is a type
+expression — a struct field (§5.4), a `state`/`prop` (§9), a `param`
+entry (§5.6), a header's return type (§11.2), or the header's closing
+parenthesis when the return type is omitted: the `~` ends the type
+expression and the prose runs to the end of the line.
+
+```
+struct Commit
+	expectedVersion Version? ~ omit to skip the version check
+```
+
+Type expressions of the reference language contain no `~`, so the first
+`~` after the type is unambiguous; within the prose further `~` are
+literal. Inside a header's parentheses `~` stays illegal — a parameter's
+details go to the `params:` section (§12.13) or a note (§5.7). A prose
+default (`= ~ …`, §11.2) already owns the rest of its line and cannot be
+combined with trailing prose — use a note or `params:`.
 
 ### 3.4 Reference-language fragments: fences
 
@@ -208,8 +240,8 @@ A placeholder-typed declaration is **nominal and opaque**: `type A IMPL` and
 `type B IMPL` are two separate decisions even if the implementor picks the
 same shape, and the spec cannot address its members formally — prose only.
 In an `api` operation a placeholder type is not an error; the §8.1
-restriction transfers onto the decision (the chosen shape must be primitive
-and serializable). Placeholders compose with unions (`type R IMPL | null` —
+restriction transfers onto the decision (the chosen shape must be
+serializable). Placeholders compose with unions (`type R IMPL | null` —
 part of the shape is delegated), and a trailing placeholder line inside a
 `struct` means "further fields, the decision's owner decides" — an open
 struct.
@@ -232,10 +264,25 @@ in effect, all TypeScript types are available: `Map<K, V>`, `Array<T>`,
 `Record<K, V>`, literal types such as `true`, and so on.
 
 `reference lang` also selects the default language of fence fragments (§3.4).
+As a corpus-wide directive, `reference lang` lives in the corpus's main
+file (§2).
 
 **Common types.** Regardless of the reference language, the following are always
 valid: `bool`, `integer`, `float`, `string`, `Array<T>`, `T[]`, `fn() -> void`
 (function types, written with `->`).
+
+**The spec-level map: `Dict<K, V>`.** `Dict<K, V>` is a common type as
+well: a finite mapping from keys to values whose key equality is
+**structural** — two keys are the same key when their values are equal,
+field by field, not when they are the same object. It exists because the
+reference language has nothing to borrow here: TypeScript's `Record`
+confines keys to `string | number | symbol`, and `Map` compares keys by
+reference. Use `Dict` whenever the key is a struct or other compound
+value (`Dict<DatasetPointer, SearchResult>`); how a target renders it is
+the implementor's decision (§21.1). `Map` and `Record` keep their
+TypeScript meaning; a `Record` whose key type the reference language
+would reject, or a `Map` keyed by a compound type, is a linter
+**warning** pointing to `Dict` (§18).
 
 **Function types are greedy.** Everything after a function type's `->` up to
 the end of the type expression is its return type: `fn() -> A | B` is a
@@ -368,6 +415,23 @@ Optionality is abstract — "the value may be absent". How an implementation
 renders it (`undefined`, `null`, `Option`, `Maybe`) is the target language's
 business.
 
+**Constraint lines.** A field may own indented constraint lines, exactly
+as a `type` declaration does (§5.1) — the field's type then reads as that
+base plus the constraints, an anonymous constrained type:
+
+```
+struct Grade
+	score integer
+		min 0
+		max 100
+```
+
+The §5.1 catalog and its rules apply unchanged: an unnamed constraint is
+prose, a base outside the table makes every constraint line prose, and on
+an optional field (`?`, §5.8) the constraints bind the value when it is
+present. A constraint block that recurs across fields is a signal to name
+the type (§5.1).
+
 Types may be recursive: a type may reference itself, directly or through
 another type (`struct Block` with a field `children Block[]`).
 
@@ -425,6 +489,13 @@ through three scopes, most local first:
    → the use is an error ("ambiguous — declare it in this file"). Identical
    entries in several files (`param file FilePath`) are a permitted
    redundancy — neither an error nor a warning.
+
+A `param` entry may own constraint lines, like a `type` declaration
+(§5.1) and a struct field (§5.4): `param score integer` with `min 0`
+beneath binds the name to an anonymous constrained type, and every
+operation using the name in form 2 (§11.2) inherits the constraints. An
+operation may further detail any parameter — including an inline-typed
+one — in its `params:` section (§12.13).
 
 ### 5.7 Notes: `ref`
 
@@ -492,6 +563,62 @@ return `self` (§8.1 — the receiver does not survive serialization). The
 contrast with `Self` above: `clone() -> Self` promises a fresh object of
 this type; `-> view Self` a live view of *some* object of this type; when
 that object is the receiver, say so with `-> self`.
+
+### 5.10 Type parameters
+
+A `type` or `struct` declaration, and an `op`/`fn`/`hlpr` header, may bind
+**type parameters**: capitalized names in `<>` directly after the declared
+name.
+
+```
+type Result<T> { ok: true; value: T } | { ok: false; error: CannonError }
+
+	op map<T, U>(r Result<T>, f fn(T) -> U) -> Result<U>
+	op flatten<T>(r Result<Result<T>>) -> Result<T>
+```
+
+Binding a name is all this buys. Within the declaration's scope — the
+header and constraint lines or fields of a `type`/`struct`, the whole
+member for an `op`/`fn`/`hlpr` (header, sections, steps) — the parameter
+counts as a declared type (§18); outside it, the usual undeclared-name
+error applies. Two members binding the same letter bind two unrelated
+parameters. There is no constraint syntax (`T extends …` is reserved,
+§19 — state bounds in prose) and no inference rules of hhhop's own: how
+instantiation behaves is the reference language's business (§4), and an
+argument at a use site is an ordinary type expression — `Result<Item>`,
+`Result<Result<T>>`, the reference language's special types
+(`Result<never>`) verbatim.
+
+A type parameter shadows a corpus type of the same name for its scope —
+legal, but a linter warning, so short corpus type names stay findable.
+`Self` (§5.9) and the marker words (§3.6) cannot be bound as parameters.
+Components are not parametric in v1 (`class Cache<T>` is out of scope; a
+parametric `type` for the payload is the workaround).
+
+### 5.11 Domain terms: `term`
+
+`term <word>` declares a domain term: a word of the project's language
+whose definition the corpus states once.
+
+```
+term basket, baskets
+	~ the items a user intends to buy, held per session; the single
+	~ source of truth for cart contents
+```
+
+The header names the term and, after commas, its other written forms —
+inflections, plurals, spelling variants. In prose anywhere in the
+term's scope, a word equal to the term's name or one of its forms —
+compared case-insensitively — **refers to the term**: a reader and
+tooling may follow the word to the definition, and a compiled view
+appends the definitions of the terms a document uses. The binding is
+documentation, not obligation: prose that uses the word differently is
+not an error, and no diagnostic polices word use. Scope follows the
+parameter dictionary (§5.6): declared top-level, corpus-wide; declared
+inside a component, local to it. Unlike a `ref` note (§5.7), which
+attaches where its `REF.`/`NT.` marker stands, a term binds by the bare
+word alone. Declaring the same word — name or form — for two terms in
+one scope is an **error**: a word cannot mean two things at once.
 
 ## 6. Errors
 
@@ -642,6 +769,24 @@ The two prepositions are deliberately different: `over` layers a channel on
 infrastructure, `via` routes an event through a channel — mixing them up
 should read as wrong.
 
+A channel may carry a **`delivery:`** section stating what an emission
+failure means to the emitter:
+
+```
+channel orderEvents EventEnvelope over RabbitInstance1
+	delivery: best-effort
+		~ a publish failure is logged and never fails the emitting operation
+```
+
+One value exists today: `best-effort` — an `emit` on this channel never
+throws, never fails, and never blocks the emitting operation; a failed
+publish is at most logged, and a listener (§17) may therefore miss
+events — a subscriber that cannot afford to must reconcile through other
+means, stated in prose. Without the section, delivery is unspecified and
+prose carries the contract, as anywhere. The value catalog is open the
+way §5.1 constraint names are; `guaranteed` is deliberately not defined
+in v1 (§19).
+
 Emitting and listening are described in §12.7 and §17. Tooling should report
 which channels each component needs access to.
 
@@ -688,6 +833,31 @@ class ShoppingCart
 	~ The single source of truth for cart contents within a session.
 ```
 
+**Split across files: `continued`.** A large component may spread its
+body over several files. One declaration is the **head** — an ordinary
+header carrying everything declared once: the description, the
+relations (§15.1), `visibility:` (§12.12), `protocol:` (§12.10),
+`stage:` (§12.14). Every other fragment repeats the header with
+`continued` after the name:
+
+```
+class Liber continued
+	op compactStorage() -> void
+```
+
+The kinds must match, and the fragments form one component: members
+sum, and a name collision between fragments is the §9.2 error it would
+be in one file; component-level list sections (`uses:`, `emits:`,
+`listens:`, `invariants:`) concatenate as repeated sections do (§12);
+the component scope — a local `param` dictionary (§5.6), local `ref`
+notes (§5.7), local terms (§5.11) — covers all fragments, wherever
+declared. What the head declares once a continuation may not repeat —
+doing so is an **error**. A repeated header *without* `continued` stays
+what it is today: a duplicate declaration, an error — the marker is
+what distinguishes a deliberate continuation from an accidental name
+clash. A `continued` fragment whose head does not exist is an **error**
+too.
+
 **`external`** must be declared — the corpus then carries an explicit list of
 outside dependencies. Its members are optional and partial: declare only what
 the project actually uses. Its exceptions are unknown, so `on error` on its
@@ -727,6 +897,12 @@ enters: naming one in `uses:`, as a `call`/`use` target, or after
 `extends`/`implements`/`satisfies` is an error — a pattern is a template,
 not a component to depend on.
 
+A pattern member carrying a full body binds every follower to that
+content; a member left without a body is an obligation instead — each
+follower supplies it, in its own declaration or through its implementor.
+A pattern can thereby play the role of an abstract base: implemented
+members plus named gaps (§23).
+
 **`app`** denotes the application under specification as a whole — the
 product the corpus (§2) describes. At most one `app` per corpus; a second
 declaration is an error. It is the root of the dependency graph: `app` may
@@ -754,10 +930,15 @@ source it comes from.
 Operations exposed on an `api` cross the boundary between environments, which
 imposes hard restrictions:
 
-- **Primitive parameter and return types only.** A native object cannot cross
-  the boundary; values are serialized (e.g. to JSON). Banning complex types
-  forces the implementor to convert — and therefore validate — incoming data
-  (see `convert` in §13).
+- **Serializable parameter and return types only.** A value crosses the
+  boundary as data (e.g. JSON), never as a native object. Primitives,
+  enums, declared structs, and arrays of these are legal — a struct here
+  describes the **serialized shape**, not an object with behavior;
+  function types and anything carrying behavior or identity are not.
+  The declared type does not relieve the implementor of anything: the
+  wire carries untyped data, so incoming values must still be converted —
+  and therefore validated — against the declared type (see `convert` in
+  §13).
 - **No `throw` / `throws:`.** An exception cannot travel across a runtime
   boundary. Exceptions arriving from the operation's `call`s must therefore
   all be caught (`on X` / `on error` / `on *`, §6.4). When the mapping is
@@ -781,7 +962,8 @@ A dependency on another component is declared in either of two ways:
 
 Both carry the same information; the component's full dependency list is the
 union of its `uses:` section, the targets of its `call` and `use` steps
-(§13; `self` and `super` aside), and the targets of its delegates (§11.5).
+(§13; `self` and `super` aside), the targets of its delegates (§11.5),
+and the types of its `tool` and `part` members (§9).
 Naming the same dependency both in `uses:`
 and in the body is redundant — a **warning** (§18). A component with no
 dependencies may state so explicitly:
@@ -796,18 +978,58 @@ derives the component dependency graph from the union above.
 
 ## 9. Properties
 
-Three declarators cover component state:
+Five declarators cover component state:
 
 ```
 	state contents Item[]      // private property
 	prop build integer         // public property, read-write by default
 	readonly version integer   // public property, read-only
+	tool db MySqlStore managed     // private out-of-domain executor
+	part parser LineParser         // private domain part of this component
 ```
 
 - **`state`** — private property: `state <name> <Type>`.
 - **`prop`** — public property, read-write by default.
 - **`readonly`** — public property that can only be read. A `set` section under
   a `readonly` property is an **error**.
+- **`tool`** — private member holding an **out-of-domain executor**: the
+  component uses it instrumentally — it issues requests and consumes
+  results without understanding the tool's inner logic (a store, a
+  database session, an HTTP client). `tool` states the member's role,
+  not its mechanics: a class extracted from this component in a refactor
+  and held the same way is **not** a tool — its logic is the component's
+  own domain; declare it `part` or plain `state`. Tooling may summarize
+  a `tool` dependency to its headers where a domain dependency is shown
+  in full.
+- **`part`** — private member holding a **domain component this one is
+  composed of** — typically a class extracted from it in a refactor.
+  Delegation (§11.5) is the natural way to re-expose a part's
+  operations.
+
+**Ownership.** A `state`, `tool`, or `part` member may carry one of two
+modifiers after its type:
+
+```
+	tool cache RedisClient supplied
+	tool db MySqlStore managed
+```
+
+- **`supplied`** — the environment provides a ready instance (a
+  constructor argument, a setter, a container — the wiring mechanism is
+  never part of the contract, §21); the component neither creates nor
+  closes it.
+- **`managed`** — the component owns the lifecycle: it creates or opens
+  the instance (typically in `init`, §10) and closes it (in `deinit`),
+  honoring the target's `protocol:` (§12.10) where one exists.
+
+The two contradict each other — both on one member is an **error**.
+Without a modifier, ownership is unstated: the implementor decides
+(§21), or prose does. A dependency listed among `init`'s parameters is
+supplied implicitly (§10); repeating `supplied` on the member is then
+redundant but legal. `tool` and `part` targets count toward the
+dependency union of §8.2. On a public component (§12.12) the types of
+`supplied` members join the surface closure — the user sees what they
+must provide; `managed` and unmarked members stay internal.
 
 ### 9.1 Accessors: `get()` / `set(value)`
 
@@ -865,6 +1087,9 @@ normal, and the `param` dictionary (§5.6) actively encourages it.
   the failure — a failed `init` produces no instance; whether the target
   surfaces that as a throwing constructor or a result-returning factory is
   part of the same §21 decision.
+  A dependency listed among `init`'s parameters is thereby **supplied**
+  (§9): the caller provides a ready instance, and the component neither
+  creates nor closes it.
 - **`deinit()`** — releases the instance and its resources. Defines neither
   parameters nor a return type. The mechanism is likewise the implementor's
   decision (§21); if the target language offers none, consult the project
@@ -890,6 +1115,9 @@ header shape — `name(parameters) -> ReturnType` — and the same contract
 sections (§12). The return type may be omitted: a header without
 `-> ReturnType` reads as `-> void` — the natural form for operations that
 return nothing.
+
+A header may bind type parameters between the name and the parentheses —
+`op map<T, U>(…)` — scoped to the whole member; see §5.10.
 
 **Never returning.** The reference language's `never` may stand as the return
 type: the operation does not return control normally — every path ends in a
@@ -926,17 +1154,33 @@ form in operation headers (inside function *types*, like `fn(Item) -> bool`,
 a bare type is fine). Form 3 marks the parameter optional by giving it a
 default.
 
-The default after `=` is a literal, a fence with an expression in the
-reference language, or prose:
+In form 2 the bare name may carry a trailing `?` — `fn update(pointer,
+expectedVersion?)` — marking the parameter optional: the type still
+resolves from the `param` dictionary (§5.6), and the `?` applies to that
+type exactly as if it had been written out (`expectedVersion Version?`,
+§5.8). When the dictionary entry's type is already optional, the extra
+`?` is redundant but legal, like an explicit `?` next to a default
+(§5.4).
+
+The default after `=` is a literal, an enum member in qualified form, a
+fence with an expression in the reference language, or prose:
 
 ```
 	fn schedule(delay Millis = 100) -> void
+	fn sort(direction SortDirection = SortDirection.asc) -> void
 	fn stamp(now Millis = ```Date.now()```) -> void
 	fn greet(name string = ~ the current user's display name) -> void
 ```
 
 A placeholder (§3.6) is also legal in the default position — `= TBD` marks a
 default the author has not decided yet.
+
+A qualified enum member (`SortDirection.asc`) is fully known, so
+everything about it is checkable, as with a constant's value (§5.5): the
+enum must be declared, the member must exist in it, and the parameter's
+(or field's, §5.4) declared type must be that enum or a union containing
+it — each violation is an **error**. A bare member name (`= asc`) is not
+a form.
 
 A parameter of any form may additionally carry a leading `&`, marking that the
 operation **mutates the passed object** (the C++/PHP by-reference convention):
@@ -1144,6 +1388,30 @@ Inputs and expected results, as prose or literals:
 			~ validateItemId('non-existent') -> false
 ```
 
+At **component level**, `example:` holds a worked **scenario**:
+operation calls with concrete data, in order, each line a call step
+(§13) with an optional `-> <expected>` tail stating the expected
+result — the same arrow the per-op form uses. A label line (§3.5) names
+a scenario and starts a new one, so several scenarios live under one
+section:
+
+```
+class SearchManager
+	example:
+		#RegisterThenSearch
+		.registerSearchEngine(~ an engine indexing dataset ds)
+		.registerDocument(ds, doc)
+		.search(ds, 'hello') -> ~ exactly one hit: doc
+```
+
+A scenario is a claim about the component, so it is checked against what
+the component declares: every called name must be an `op` of the
+component (the usual undeclared-name error), and where a `protocol:`
+(§12.10) exists, the scenario's call sequence must be one the expression
+accepts — a rejected scenario is an **error**. Scenarios are the natural
+seed of integration tests; tooling may hand them to the implementor as
+test skeletons.
+
 ### 12.6 `deprecated:`
 
 Marks the item as deprecated and **must** describe the replacement:
@@ -1176,6 +1444,25 @@ in `must:`/`should:` just as in `steps:` — fix the exact point. For the caller
 forms are equivalent; the operation's full lists are the unions of the
 sections and the body phrases. Naming the same error or event in both forms is
 redundant — a **warning**.
+
+`emits:` may also state **exclusive alternatives** with `one of`:
+
+```
+		emits one of: DocumentCreated | DocumentPatched
+```
+
+The named events exclude each other: one run of the operation may emit
+at most one of them, never both. The union alone says what may arrive;
+`one of` adds the exclusion. A body that fixes the choice says the same
+thing at the exact point — `if ~ creating -> emit DocumentCreated` with
+`else -> emit DocumentPatched` — and a body that can emit two events of
+one `one of` group in the same run contradicts the section — an
+**error**. A `one of` group counts as one entry of the operation's
+effective list.
+
+An **ordered pair** of emissions needs no form of its own: two `emit`
+steps in `steps:` are already binding in the order given (§12.4) — order
+lives in the body, not in `emits:`.
 
 ### 12.8 `invariants:` — component level
 
@@ -1215,6 +1502,8 @@ the expression (`protocol: ~ close after every session`).
 `protocol:` is meant for **linear lifecycles**. When the rules outgrow one
 readable line — branching states, conditions — use the full state machine
 (§16) instead; do not use both for the same operations.
+A component-level `example:` scenario (§12.5) is the expression made
+concrete — its call sequence must be one the expression accepts.
 
 ### 12.11 `logs:` — op or component level
 
@@ -1265,6 +1554,67 @@ types, `on fail` lists, event payloads — belongs to the surface
 automatically, without being marked. Tooling that builds a
 public-headers view of the corpus selects the public components plus
 this closure.
+The types of a public component's `supplied` members (§9) join the
+closure the same way — they are what the component's user must provide.
+
+### 12.13 `params:` — per-parameter details
+
+An operation may detail its parameters in a `params:` section: entries
+address the header's parameters **by name**, and each entry may carry
+trailing prose, indented constraint lines (§5.1), or both:
+
+```
+	op grade(score integer, comment string?) -> Grade
+		params:
+			score ~ percentile, not raw points
+				min 0
+				max 100
+			comment ~ shown to the student verbatim
+```
+
+Every entry must name a parameter of this operation's header — an
+unknown name is an **error**, which catches typos and entries orphaned
+by a rename. The entry does not restate the type: the type lives in the
+header or the `param` dictionary (§5.6); the section only adds detail.
+Constraint lines follow §5.1 unchanged — the parameter's type is the
+base, an unnamed constraint is prose, a base outside the table makes
+every constraint line prose. On an optional parameter the constraints
+bind the value when it is present. For a story too long for a section,
+a note (§5.7) still serves.
+
+### 12.14 `stage:` — where an item stands
+
+Marks where an item stands between the document and reality. The section
+fits a member or a component; on a component it covers the component and
+everything in it. Two values exist today:
+
+```
+	op bulkRemove(ids ItemId[]) -> void
+		stage: planned
+```
+
+`planned` — the item is fully specified but deliberately not yet
+implemented: the spec runs ahead of the code. A planned item is **not
+yet an obligation** on the implementor (§20); it becomes one when the
+author removes the section — the acceptance step of §22. Types, errors,
+and events introduced only for a planned item need no marker of their
+own: the item's marker covers what it pulls in. `planned` alongside
+`deprecated:` (§12.6) is a **contradiction** — an item cannot be retired
+before it exists.
+
+`experimental` — the item is implemented, but its contract may still
+change without the care §12.6 promises a deprecated item's users; rely
+on it accordingly. Without the section an item is simply part of the
+contract — there is no `stable` value to write. An **empty** `stage:` is
+an error, and so is a value outside this list; stage is a section rather
+than a header keyword for the same reason as `visibility:` (§12.12) —
+future values (`since <version>`, §19) can extend it without touching
+headers.
+
+Tooling: `report` inventories `planned` and `experimental` items; a
+spec↔code comparison reads `planned` as "expected to be missing" — the
+mirror image of the additions policy (§20.1), which guards the other
+direction.
 
 ## 13. The steps vocabulary
 
@@ -1457,6 +1807,9 @@ The same event may have several `when` handlers with different filters —
 this is the one member that may be duplicated. On arrival, **every** handler
 whose filter holds runs, in source order; a `when` without `if` matches every
 event. If no handler matches, the event is **ignored** by this component.
+On a channel declared `delivery: best-effort` (§7), a handler may also
+never fire for an event that was emitted — missing is part of the
+channel's contract, not a bug in the listener.
 
 The word `otherwise` in place of a filter marks the **default** handler: it
 runs only when no other `when` for that event ran. At most one `otherwise`
@@ -1515,6 +1868,7 @@ Rules stated throughout this document, collected for tooling authors.
 | same error in `throws:` and a body `throw`; same event in `emits:` and a body `emit`; same channel in `listens:` and a `when`; same transition in `states:` and a body `transition to`; in `fn`/`hlpr`: same error in `on fail` and a body `fail with` | §12.7, §16, §17, §6.3 |
 | same dependency in `uses:` and a body `call` | §8.2 |
 | `otherwise` handler alongside an unfiltered `when` for the same event (can never fire) | §17 |
+| type parameter shadowing a declared corpus type | §5.10 |
 
 **Tooling metadata** (informative)
 
@@ -1527,8 +1881,12 @@ Rules stated throughout this document, collected for tooling authors.
 
 Explicitly outside v1:
 
-- `since` / `experimental` maturity markers (complementing `deprecated`);
+- the `since <version>` value of `stage:` (§12.14) — the section exists;
+  the corpus versioning it presumes does not;
 - `import` (§2) — the keyword is reserved.
+- constraints on type parameters (`T extends …`, §5.10) and parametric
+  components (`class Cache<T>`);
+- `guaranteed` delivery on channels (§7);
 
 ---
 
@@ -1615,6 +1973,10 @@ TypeScript `Result<T, E>`), **not** as the plain union `T | E`.
 For `T?` (§5.8): the target language's natural absence — `undefined`/`null`
 in TypeScript, `null` in PHP, `Option<T>` in Rust.
 
+For `Dict<K, V>` (§4): a map keyed by a canonical serialization of the
+key, or the language's structural-equality map where one exists (Python
+`dict` with tuple keys, Rust `HashMap` via `Eq`/`Hash`).
+
 ## 22. Workflow: author and implementor
 
 A hhhop document passes through two phases:
@@ -1638,6 +2000,25 @@ A hhhop document passes through two phases:
   Decisions left open by the spec's intent-only statements (§11.1, §10) and
   the suggestion profiles of §21 are made in this phase as well.
 
+Both phases assume the spec comes before the code, but the workflow also
+runs in reverse. **Spec-after-the-fact** — writing a hhhop document for
+code that already exists — turns the language's obligations into an
+audit checklist: the rule that every thrown exception is declared (§6.1)
+surfaces code throwing anonymous errors, `uses:` (§8.2) surfaces
+unstated dependencies, and every placeholder (§3.6) marks a decision the
+code made silently. Drift found while writing the document is the method
+working, not a failure of it; the finished spec is then the contract the
+code is held to.
+
+The spec may also run ahead of a living implementation. The author
+drafts a change directly in the document and marks the new items
+`stage: planned` (§12.14): the pending surface stays visible to every
+reader and to tooling instead of hiding in a diff. Accepting the work is
+removing the marker — from that moment the item binds the implementor
+like any other. Together with the additions policy (§20.1) this gives a
+spec↔code comparison both directions: §20.1 explains code the spec does
+not have, `planned` explains spec the code does not have yet.
+
 ## 23. What hhhop leaves out — and why
 
 Constructs deliberately absent from the language, so their absence is not
@@ -1652,6 +2033,15 @@ mistaken for an oversight.
   could be dropped. The declarators carry real content (intent §11.1, the
   helper pull §11.1, the additions policy §20.1), and bare lines are already
   spoken for — prose without `~` (§3.3) and call steps without `call` (§13).
+- **`abstract`** — a base that must never be instantiated and whose gaps
+  subclasses must fill is a *template*, and the language already has one:
+  a `pattern` (§8) is never instantiated by rule, and its members —
+  implemented ones and bodiless obligations alike — join every follower's
+  contract through `follows` (§15.1). When callers also need the base as
+  a type, pair the pattern with an `interface` (§15.3). Whether the
+  target code realizes the template as an abstract base class is the
+  implementor's decision — like `static`, the mechanics stay out of the
+  contract; forcing them takes a line of prose.
 
 ## Appendix A: complete example
 
