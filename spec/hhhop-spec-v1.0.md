@@ -662,16 +662,31 @@ An operation that may throw declares it in either of two ways:
 - `throw X` inside the body (`steps:`/`must:`/`should:`) — marks the exact point at
   which `X` must be raised.
 
-For the caller both forms carry the same information: the operation can throw
-`X`. The operation's full exception list is the union of its `throws:` section
-and the `throw` phrases in its body. Naming the same error in both forms is
-redundant — a **warning** (§18):
+For the caller both forms answer the same question — can the operation throw
+`X` — but they differ in what they say about the place: `throws:` leaves it
+open, `throw` fixes it. The operation's full exception list is the union of
+its `throws:` section and the `throw` phrases in its body. Marking points in
+the body never claims that the marked points are all of them, so a `throws:`
+entry naming an error the body also throws is **not** redundant: it keeps the
+open form on record, and survives the later removal of any single `throw`.
+Either form alone suffices, both together are equally correct, and no
+diagnostic attaches to the pairing:
 
 ```
 	op add(item object) -> bool
 		steps:
 			if increased amount > 999 -> throw TooMuch
 ```
+
+```
+	op add(item object) -> bool
+		throws: TooMuch
+		steps:
+			if increased amount > 999 -> throw TooMuch
+```
+
+The first says `TooMuch` is raised at that point. The second adds that it may
+also be raised at points the spec does not fix.
 
 **Inherited exceptions.** An `fn` or `hlpr` also propagates, without declaring
 them, the exceptions of every `call` target in its body, minus those caught
@@ -705,11 +720,12 @@ is in §21.1.
 
 Header and body split the roles like `throws:`/`throw` do (§6.2): `on fail X`
 declares the failure without fixing the place, `fail with X` in the body
-fixes the exact point. In an `fn` or `hlpr` a body `fail with X` alone
-suffices — the effective result type is computed, and naming the error in
-both forms is redundant (a **warning**). An `op` is stricter: every error it
-can return must appear in its `on fail` header (§20) — there the body phrase
-only pinpoints the place, and the pairing is not redundant.
+fixes the exact point. In an `fn` or `hlpr` either form suffices — the
+effective result type is computed from their union, and stating both is
+legal, exactly as in §6.2. An `op` is stricter, and the difference is one of
+**requirement**, not of redundancy: every error it can return must appear in
+its `on fail` header (§20), so there the header entry is obligatory and the
+body phrase only pinpoints the place.
 
 An operation may combine both mechanisms, as above: transport-level failures
 thrown, domain-level failures returned.
@@ -985,16 +1001,18 @@ A dependency on another component is declared in either of two ways:
   dependency is used;
 - `call D.method()` in a body — marks a concrete use.
 
-Both carry the same information; the component's full dependency list is the
+Both put `D` on the list and differ only in fixing the place; the
+component's full dependency list is the
 union of its `uses:` section, the targets of its `call` and `use` steps
 (§13; `self` and `super` aside), the targets of its delegates (§11.5),
 and the types of its `tool` and `part` members (§9).
 Naming the same dependency in `uses:` and again anywhere the union above
 draws from — a body `call` or `use`, a delegate, a `tool` or `part`
-member — is redundant, a **warning** (§18), exactly as with
-`throws:`/`throw` (§6.2) and `emits:`/`emit` (§12.7). Any one of them
-suffices: nothing in a body or a member declaration obliges the author to
-add a `uses:` entry.
+member — is legal and draws no diagnostic, exactly as with `throws:`/`throw`
+(§6.2) and `emits:`/`emit` (§12.7): the `uses:` entry states the dependency
+in the open form, independently of which concrete uses happen to be written
+down. Any one of them suffices: nothing in a body or a member declaration
+obliges the author to add a `uses:` entry, and nothing obliges removing one.
 A component with no dependencies may state so explicitly:
 
 ```
@@ -1400,7 +1418,8 @@ force (RFC 2119 scale):
 
 - **`steps:`** — mandatory elements of the implementation. Everything listed
   MUST appear in the implementation, **in the order given**. The vocabulary of
-  step lines is defined in §13.
+  step lines is defined in §13. The single exception to the ordering is an
+  `in parallel` block (§14.1), which suspends it for its own branches.
 - **`must:`** — hard requirements without ordering: everything listed MUST
   appear, but in any order, and the list does not claim to be complete.
 - **`should:`** — a suggestion: describes *what* the operation does; the
@@ -1484,8 +1503,9 @@ event catalog (§7):
 the event, without fixing the place; `throw X` and `emit E(...)` in the body —
 in `must:`/`should:` just as in `steps:` — fix the exact point. For the caller both
 forms are equivalent; the operation's full lists are the unions of the
-sections and the body phrases. Naming the same error or event in both forms is
-redundant — a **warning**.
+sections and the body phrases. Naming the same error or event in both forms
+is legal and draws no diagnostic — the body phrases never claim to exhaust
+the places, so the section entry keeps the open form on record (§6.2).
 
 `emits:` may also state **exclusive alternatives** with `one of`:
 
@@ -1670,6 +1690,8 @@ of formal phrases; anything else is prose (with optional `~`, §3.3).
 | `if <condition>` / `else` | branching; the condition may be formal, prose (`if ~ credentials valid`), or a fence (§3.4) |
 | `if <condition> -> <action>` | single-line conditional action |
 | `iterate over <xs> as <x>` | loop over `<xs>` — a known identifier or prose — with the loop's body indented underneath (like under `if`); `as <x>` is optional and names the element |
+| `in parallel` | the steps indented underneath have no order between them and all must finish before the next step (§14.1) |
+| `iterate over <xs> as <x> in parallel` | the loop's runs have no order between them and all must finish before the next step (§14.1) |
 | `throw X` | raise exception `X` at this point (§6.2) |
 | `emit E(payload)` | emit event `E` with the given payload at this point (payload must match the event's payload type); a bare `emit E` leaves the payload's source to the implementor |
 | `fail with X` | return error `X` as the failure outcome (§6.3) |
@@ -1713,6 +1735,68 @@ with `on fail` (§6.3). Combined with `view` (§11.4), `deferred` comes first:
 function, the calling function must itself be `deferred` — **except** an `op` on
 an `api`, which cannot be `deferred` at all: a promise does not survive the
 environment boundary (§8.1).
+
+### 14.1 Parallel steps: `in parallel`
+
+`deferred` says the result arrives later; `in parallel` says several things
+happen with no order between them. It is a block header inside a body section
+(§12.4) — the steps indented underneath are its **branches**:
+
+```
+	fn checkout(cart Cart) -> deferred Receipt
+		steps:
+			in parallel
+				call PriceService.quote(cart)
+				call StockService.reserve(cart)
+				call FraudService.score(cart)
+			call Payments.charge(cart)
+```
+
+Each line directly under `in parallel` is one branch; a branch that opens its
+own indented body — an `if`, an `iterate over` — is a single branch as a
+whole. The block says three things:
+
+- **no order between branches** — inside `steps:` this is the one place where
+  the "in the order given" rule of §12.4 is suspended, and it holds again the
+  moment the block ends;
+- **a join at the end** — the block occupies one position in the enclosing
+  sequence: what precedes it is finished first, and the step after it begins
+  only once every branch has finished;
+- **independence** — no branch consumes a value another branch produces. A
+  branch referring to a name bound in a sibling branch — by `convert` or by
+  `iterate over … as` (§13) — is an error (§18). Shared mutable state is
+  beyond what the linter sees: two branches touching the same `prop` are just
+  as dependent, and keeping them apart is the author's responsibility, stated
+  in prose where it matters.
+
+In `steps:` and `must:` the block is an obligation, not a permission: the
+implementation must not make one branch wait for another (§20). Which
+mechanism carries that — `Promise.all`, a task group, threads, a queue — is
+the implementor's choice, exactly as with `deferred`; the word claims no
+physical simultaneity, only the absence of ordering and the join. In
+`should:` it is a suggestion, like everything else in that section.
+
+`in parallel` does not by itself make the operation `deferred`. The
+propagation rule above applies to the `call`s inside the block exactly as
+anywhere else — so a branch calling a `deferred` function makes the enclosing
+operation `deferred`, and an `in parallel` block is available inside an `api`
+op (§8.1) only while no branch calls anything `deferred`.
+
+If more than one branch fails, which error escapes the block — and whether
+the remaining branches are abandoned — is the implementor's decision; the
+operation's exception list is the union as always (§6.2), and a `call` inside
+a branch takes its `on X` handlers as anywhere else (§6.4).
+
+Where the independent thing is the runs of a loop rather than a fixed set of
+steps, the same word comes as a trailing modifier:
+
+```
+			iterate over items as item in parallel
+				call Store.save(item)
+```
+
+The runs are unordered, all of them must finish before the next step, and
+`as <x>` stays optional (§13).
 
 ## 15. Inheritance and interfaces
 
@@ -1797,8 +1881,9 @@ Two formal phrases connect operations to the machine:
 - in `steps:` — `transition to <name>`: the point where the state changes. The
   transition does not have to be pre-declared: the component's state graph is
   the union of the `states:` chains and the `transition to` phrases in bodies
-  (each adds its state and edge). A transition present in both forms is
-  redundant — a **warning** (§18). A `states:` section with no `transition to`
+  (each adds its state and edge). A transition present in both forms is legal
+  and draws no diagnostic: the `states:` chain keeps the edge in the graph
+  regardless of which bodies mark it. A `states:` section with no `transition to`
   in any body is meaningful: the placement is left to the implementor.
 
 ```
@@ -1829,8 +1914,10 @@ class StorageManager
 dependency: `listens:` subscribes to a channel without fixing the handling,
 a `when` handler implies listening on its event's channel (known from the
 event's `via`, §7). The component's effective listening set is the union of
-both; naming a channel in `listens:` while also handling its events is
-redundant — a **warning** (§18). `listens:` with no handlers is meaningful:
+both; naming a channel in `listens:` while also handling its events is legal
+and draws no diagnostic — the `listens:` entry keeps the subscription on
+record independently of which handlers happen to be written.
+`listens:` with no handlers is meaningful:
 the handling is left to the implementor.
 
 `when` resembles an `op`/`fn`, but it is invoked by the arrival of an event on a
@@ -1923,6 +2010,7 @@ every contradiction is an error, and appears in the table below.
 | override header that repeats parameters or return type | §15.2 |
 | `steps:` inside an `interface` | §15.3 |
 | `state is <name>` naming a state outside the component's state graph | §16 |
+| branch of an `in parallel` block referring to a name bound in a sibling branch | §14.1 |
 | two different additions policies for the same element in one scope | §20.1 |
 
 **Warnings**
@@ -1932,10 +2020,9 @@ every contradiction is an error, and appears in the table below.
 | `Record` whose key type the reference language rejects, or a `Map` keyed by a compound type — use `Dict` | §4 |
 | empty dependency list with no `uses: none` (strict mode) | §8.2 |
 | operation with none of `effects:`, `guarantees purity`, `guarantees semi-purity` (severity TBD) | §12.3 |
-| same error in `throws:` and a body `throw`; same event in `emits:` and a body `emit`; same channel in `listens:` and a `when`; same transition in `states:` and a body `transition to`; in `fn`/`hlpr`: same error in `on fail` and a body `fail with` | §12.7, §16, §17, §6.3 |
-| same dependency in `uses:` and anywhere else the dependency union draws from | §8.2 |
 | `otherwise` handler alongside an unfiltered `when` for the same event (can never fire) | §17 |
 | type parameter shadowing a declared corpus type | §5.10 |
+| `in parallel` block with a single branch | §14.1 |
 
 **Tooling metadata** (informative)
 
@@ -1980,6 +2067,10 @@ implementation that violates them does not conform to the spec:
   in the `op`'s own `throws:`/`throw`; every `fail with X` in its body has
   `X` in the `on fail` header. Silent propagation through an `op`
   does not conform; `fn` and `hlpr` propagate silently by design.
+- **Branches of an `in parallel` block do not wait for each other** (§14.1) —
+  in `steps:` and `must:`, no branch's start may be made to depend on another
+  branch's completion, and the step following the block begins only once every
+  branch has finished.
 
 ### 20.1 Additions policy
 
