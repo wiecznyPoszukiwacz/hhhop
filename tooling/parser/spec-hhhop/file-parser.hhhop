@@ -1,0 +1,24 @@
+utility FileParser
+	~ Builds one file's declarations from its logical lines. Purely
+	~ structural: no name resolution, no cross-file knowledge.
+	uses: none
+
+	op parseFile(lexed LexedFile) -> FileParse
+		guarantees:
+			#CollectDontThrow collects diagnostics and keeps parsing: a
+				broken declaration yields a partial node or is skipped,
+				and the rest of the file still parses
+			~ placeholders (TBD, IMPL, IDC, IDK, PICK, REF, NT) are values
+			~ in the model, never diagnostics
+		steps:
+			~ walk the indentation tree of logical lines
+			~ recognize top-level declarations and component members
+			~ classify body lines by the steps vocabulary (language spec
+			~ §13); anything else stays prose, kept verbatim
+			return ~ the file's declarations plus structural diagnostics
+
+struct FileParse
+	path FilePath
+	components Component[] ~ unresolved: references not yet checked
+	diagnostics Diagnostic[]
+	REF.outputModel

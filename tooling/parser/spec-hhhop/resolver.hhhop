@@ -1,0 +1,22 @@
+utility Resolver
+	~ Merges the per-file parses into one corpus and resolves names.
+	~ Deeper semantic checks (the language spec's §18 catalog) belong to
+	~ a linter built on the result, not here.
+	uses: none
+
+	op resolve(files FileParse[]) -> ParseResult
+		guarantees:
+			~ merges continued component fragments and applies the
+			~ main-file rule (language spec §2, §8)
+			~ resolves every referenced name against the declared catalogs;
+			~ an unresolved reference becomes a diagnostic, never an exception
+			~ computes the effective-list unions of the §6.2 pairing rule
+			~ (throws, on fail, uses, emits, states, listens)
+		steps:
+			~ merge continued fragments; detect duplicate declarations
+			~ determine the main file and the reference language
+			~ build the name catalogs; resolve references and param/ref/term
+			~ scope chains (component, then file, then corpus)
+			~ match labels with SEE references
+			~ compute the effective unions
+			return ~ the corpus plus resolution diagnostics

@@ -1,0 +1,34 @@
+reference lang TypeScript
+
+~ hhhop parser: turns a corpus of .hhhop files into plain component
+~ objects plus a flat list of diagnostics. Contract mirror of
+~ ../parser-spec.md; the language itself is defined by
+~ spec/hhhop-spec-v1.1.md.
+
+utility Parser
+	~ Public entry point of the parser library. Pure: same corpus in,
+	~ same result out; never throws on malformed input. Runs in the
+	~ browser: no filesystem access — the caller supplies the content.
+	uses: Lexer, FileParser, Resolver
+	visibility: public
+
+	op parseCorpus(corpus SourceCorpus) -> ParseResult
+		guarantees:
+			#NeverThrows malformed input yields diagnostics and a best-effort
+				partial corpus, never an exception
+			#PlainData result is plain serializable data: JSON.stringify
+				works, no cycles, no class instances, cross-links by name
+		steps:
+			iterate over ~ the .hhhop entries of corpus ~ as file in parallel
+				call Lexer.lexFile(~ the entry's path and content)
+				call FileParser.parseFile(~ the lexed file)
+			call Resolver.resolve(~ all per-file parses)
+			return ~ the resolved corpus with all diagnostics concatenated
+
+	example:
+		scenario EmptyCorpus
+			.parseCorpus(~ an empty map) -> ~ empty corpus, zero diagnostics
+		scenario BrokenFileStillParses
+			.parseCorpus(~ two files, one with a malformed declaration)
+				-> ~ the healthy file's components are present; the broken
+				~ declaration is a diagnostic, not a failure

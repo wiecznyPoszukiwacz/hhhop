@@ -1,0 +1,38 @@
+utility Lexer
+	~ Splits one file's text into logical lines: indentation, comments,
+	~ prose, fences, labels, placeholder markers. Knows nothing about
+	~ declarations or the corpus.
+	uses: none
+
+	op lexFile(path, content string) -> LexedFile
+		guarantees:
+			#FullCoverage every input character is accounted for by lines
+				and fences; nothing is silently dropped
+			~ inside a multi-line fence all lexical rules are suspended
+			~ (language spec §3.4); an unclosed fence runs to end of file
+		steps:
+			~ split into physical lines
+			~ recognize multi-line fences first; dedent their content by the
+			~ opening line's indentation
+			~ strip comments outside prose and fences
+			~ mark prose lines, labels and placeholder markers
+			return ~ logical lines with spans plus lexer diagnostics
+
+struct LexedFile
+	path FilePath
+	lines LogicalLine[]
+	diagnostics Diagnostic[]
+
+struct LogicalLine
+	indent integer
+		min 0
+	text string
+	span Span
+	kind LineKind
+	label LabelName?
+
+enum LineKind string
+	declaration
+	prose
+	fence
+	blank

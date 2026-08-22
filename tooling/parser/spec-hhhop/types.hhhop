@@ -1,0 +1,117 @@
+~ Shared types of the parser's public surface. The full field lists of
+~ the deep output model live in ../parser-spec.md §5 — see the note:
+
+ref outputModel
+	~ this corpus keeps the load-bearing fields formal and leaves the
+	~ rest open; the complete interfaces are in ../parser-spec.md §5
+	~ and will live in src/types.mts
+
+param path FilePath
+
+type FilePath string
+	nonEmpty
+	~ corpus-relative POSIX path with '/' separators; never interpreted
+	~ beyond identity and the file-scoped resolution rules
+
+type SourceCorpus Map<FilePath, string>
+	~ maps each file path to its full text; only '.hhhop' keys are
+	~ parsed, other keys are ignored
+
+type LineNo integer
+	min 1
+type ColNo integer
+	min 1
+
+struct Span
+	file FilePath
+	startLine LineNo
+	startCol ColNo
+	endLine LineNo
+	endCol ColNo
+
+struct ParseResult
+	corpus Corpus
+	diagnostics Diagnostic[]
+
+struct Corpus
+	referenceLang string ~ defaults to TypeScript when no directive
+	mainFile FilePath? ~ absent when no file carries a corpus-wide directive
+	components Component[]
+	REF.outputModel
+
+struct Component
+	kind ComponentKind
+	name ComponentName
+	span Span
+	properties Property[]
+	operations Operation[]
+	REF.outputModel
+
+struct Property
+	name MemberName
+	span Span
+	REF.outputModel
+
+struct Operation
+	intent OperationIntent
+	name MemberName
+	span Span
+	parameters Parameter[]
+	deferred bool
+	REF.outputModel
+
+struct Parameter
+	name MemberName
+	span Span
+	optional bool
+	byRef bool
+	REF.outputModel
+
+enum ComponentKind string
+	class
+	api
+	component
+	executable
+	service
+	utility
+	external
+	pattern
+	app
+	interface
+
+enum OperationIntent string
+	op
+	fn
+	hlpr
+	init
+	deinit
+	get
+	set
+	when
+
+type ComponentName string
+	regexp /^[A-Z][A-Za-z0-9]*$/
+type MemberName string
+	regexp /^[a-z][A-Za-z0-9]*$/
+type LabelName string
+	regexp /^[A-Za-z][A-Za-z0-9]*$/
+
+struct Diagnostic
+	severity Severity
+	code DiagnosticCode
+	message string
+		nonEmpty
+	span Span
+	related RelatedInfo[]? ~ e.g. the other half of a duplicate
+
+struct RelatedInfo
+	span Span
+	message string
+
+enum Severity string
+	error
+	warning
+
+type DiagnosticCode string
+	regexp /^[a-z][a-z0-9-]*$/
+	~ stable across releases; tooling and tests key on it
