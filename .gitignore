@@ -5,3 +5,6 @@ node_modules/
 lab/commander-src/
 lab/fastify-src/
 lab/zod-src/
+archive/lab/commander-src/
+archive/lab/fastify-src/
+archive/lab/zod-src/
