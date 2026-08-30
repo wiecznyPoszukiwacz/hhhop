@@ -1,0 +1,23 @@
+{
+	"name": "@hhhop/viewer",
+	"version": "0.18.0",
+	"description": "Web viewer for hhhop specification corpora: a Node server that parses a directory of .hhhop files with @hhhop/parser and serves a keyboard-driven Miller-columns browser over WebSocket, with live reload on file changes.",
+	"type": "module",
+	"main": "dist/src/server/main.mjs",
+	"bin": {
+		"hhhop-viewer": "dist/src/server/main.mjs"
+	},
+	"scripts": {
+		"build": "tsc",
+		"test": "tsc && node --test 'dist/test/*.test.mjs'",
+		"start": "node dist/src/server/main.mjs"
+	},
+	"license": "UNLICENSED",
+	"dependencies": {
+		"@hhhop/parser": "file:../parser"
+	},
+	"devDependencies": {
+		"@types/node": "^26.2.0",
+		"typescript": "^5.5.0"
+	}
+}
