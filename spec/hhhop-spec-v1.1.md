@@ -570,8 +570,11 @@ types; how absence is rendered is the implementor's decision (§21.1).
 ### 5.9 The `Self` type
 
 `Self` denotes the type of the component it appears in. Inside a `pattern`
-(§8) it resolves to the **adopting** component, which is what makes pattern
-members typecheck for every adopter:
+(§8) it reads as the **follower**: a role written with `Self` speaks about
+whichever component follows the pattern. A role's declaration is
+illustrative and is never compared with the follower's, so nothing is
+checked through it — `Self` there only lets the pattern name the follower
+without knowing it:
 
 ```
 	op clone() -> Self
@@ -592,8 +595,8 @@ Identity implies liveness, so combining it with `view` is a
 `never` (§11.1) it is a contract statement, not type algebra, and an
 operation that may return the receiver *or something else* promises
 nothing a fluent chain could rely on. Under
-inheritance it behaves like TypeScript's `this`-type: in an extending or
-adopting component the chain keeps the most derived type. An `api` op cannot
+inheritance it behaves like TypeScript's `this`-type: in an extending
+component the chain keeps the most derived type. An `api` op cannot
 return `self` (§8.1 — the receiver does not survive serialization). The
 contrast with `Self` above: `clone() -> Self` promises a fresh object of
 this type; `-> view Self` a live view of *some* object of this type; when
@@ -741,7 +744,8 @@ propagate on their own — passing one on always takes an explicit
 
 The phrase `on fail` after the return type lists the errors the operation may
 **return** (as opposed to throw); several errors form a union with `|`. In the
-header `on fail` comes last: `-> deferred view T on fail X`.
+header `on fail` comes after the return type, and only a `follows <role>`
+claim (§15.4) may come after it: `-> deferred view T on fail X`.
 
 ```
 	fn tryToStore() -> bool on fail WriteError | OtherError
@@ -871,7 +875,7 @@ class as a literal code artifact:
 | `service` | a long-lived, single-responsibility instance called in-process by other components (e.g. wired via DI) |
 | `utility` | a container of pure, stateless functions — no instance; see below |
 | `external` | a module from outside the project (an npm package, …) — opaque by design; see below |
-| `pattern` | a project-level pattern template — never instantiated, absent from the dependency graph; exists only to be adopted with `follows` (§15.1) |
+| `pattern` | a named design shape — never instantiated, absent from the dependency graph; states what to expect of a component that adopts it with `follows` (§15.1, §15.4) |
 | `app` | the application being written, as a whole — the root of the dependency graph; at most one per corpus; see below |
 
 Throughout this document, **component** means a declaration of *any* kind
@@ -944,35 +948,76 @@ Together these form a scale of sources: project components (full, checkable
 contract) → `stdlib` (the environment; opaque today, may gain library specs)
 → `external` (opaque by design).
 
-**`pattern`** captures a project convention once, with contract-level teeth.
-Its body is ordinary members, sections, prose and placeholders (§3.6); a
-component adopts it with `follows`, and the pattern's members become part of
-that component's contract:
+**`pattern`** names a familiar design shape — or the one way a project has
+agreed to realize it. It is documentation for two readers: the author of a
+component that adopts it with `follows` learns what to build and how, and
+the user of that component learns what to expect of it. Each member of a
+pattern is a **role**: the follower must declare a member that fulfills the
+intent stated in the role's prose. The role's shape is illustrative — its
+name, its kind, its type, and for an operation its parameters and return
+type; the follower's member may differ in all of them. Nothing is
+inherited: the follower declares its members in full, and its own
+declarations remain its only contract.
+
+A pattern says as much as its author chooses, about the outside and the
+inside alike. Operations say what a follower offers; a `state`, a `tool` or
+an `fn` says how it is built, and every follower owes that member too.
+Under a role, prose states the intent and `should:` (§12.4) carries hints
+on how to fulfill it. `steps:` and `must:` are not allowed there — they
+would dictate the implementation line by line, and that remains the
+follower's own.
+
+A member of a follower claims a role in one of two ways: by having the
+role's name, or by ending its declaration with `follows <role>` (§15.4). An
+explicit `follows` takes precedence over the name. Several members may
+claim the same role. A role claimed by no member is a **warning** in the
+linter's strict mode.
 
 ```
+pattern Collection
+	~ Holds elements of one kind.
+	op add<T>(element T) -> void
+		~ puts an element into the collection
+	op remove<T>(element T) -> void
+		~ takes an element out
+	op find<T>(key string) -> T?
+		~ returns the matching element, if any
+	op all<T>() -> T[]
+		~ returns the elements
+
+class ShoppingCart follows Collection
+	op add(item Item, amount ItemAmount = 1) -> bool    // claims add by name
+	op remove(id ItemId) -> void                        // claims remove by name
+	op lookup(id ItemId) -> Item? follows find          // renamed, explicit
+	op all() -> view Item[]                             // claims all by name
+
 pattern Singleton
-	~ exactly one instance per process; construction hidden from clients
+	~ exactly one instance exists per process; clients cannot create one
+	~ themselves
 	state instance Self?
+		~ holds the one instance once it exists
 	op getInstance() -> Self
-		guarantees:
-			~ always returns the same instance
-			~ static: callable without an instance (the prose route of §23)
+		~ gives access to the one instance
 
 class Config follows Singleton
+	state current Config? follows instance
+	op get() -> view Config follows getInstance
 ```
 
 Patterns live in the corpus like everything else (§2) — a `patterns.hhhop`
 file is a natural home; `follows` naming an undeclared pattern is the usual
 undeclared-name error. `follows` is also the **only** relation a pattern
 enters: naming one in `uses:`, as a `call`/`use` target, or after
-`extends`/`implements`/`satisfies` is an error — a pattern is a template,
+`extends`/`implements`/`satisfies` is an error — a pattern is documentation,
 not a component to depend on.
 
-A pattern member carrying a full body binds every follower to that
-content; a member left without a body is an obligation instead — each
-follower supplies it, in its own declaration or through its implementor.
-A pattern can thereby play the role of an abstract base: implemented
-members plus named gaps (§23).
+A pattern and an `interface` (§15.3) answer different questions. An
+interface describes a component from the outside only: it fixes exact names
+and signatures, conformance to it is checked, and how the inside is built
+is of no concern to it. A pattern looks inside as well: it hints at what a
+follower does and how it is built. It fixes no shape, and shape is never
+checked — whether a claiming member really fulfills its role is judged by
+the reader, like any binding `~` line.
 
 **`app`** denotes the application under specification as a whole — the
 product the corpus (§2) describes. At most one `app` per corpus; a second
@@ -1107,6 +1152,9 @@ dependency union of §8.2. On a public component (§12.12) the types of
 `supplied` members join the surface closure — the user sees what they
 must provide; `managed` and unmarked members stay internal.
 
+A property declaration may end with `follows <role>`, claiming a role of a
+pattern the component follows; see §15.4.
+
 ### 9.1 Accessors: `get()` / `set(value)`
 
 A `prop` or `readonly` may carry optional accessor sections, described like
@@ -1205,6 +1253,9 @@ return nothing.
 
 A header may bind type parameters between the name and the parentheses —
 `op map<T, U>(…)` — scoped to the whole member; see §5.10.
+
+A header may end with `follows <role>`, claiming a role of a pattern the
+component follows; see §15.4.
 
 **Never returning.** The reference language's `never` may stand as the return
 type: the operation does not return control normally — every path ends in a
@@ -1593,8 +1644,10 @@ The example reads: first `connect`, then any number of `query`/`execute`,
 then `close` — and `close` is required, because the expression does not mark
 it optional. Callers must invoke the operations in an order the expression
 accepts; the implementor may rely on it. Every name in the expression must
-be an `op` the component declares or inherits (`extends`, `implements`,
-`follows` — §15) — an unknown name is the usual undeclared-name error. As
+be an `op` the component declares or inherits (`extends`, `implements` —
+§15) — an unknown name is the usual undeclared-name error. Nothing is
+inherited through `follows` (§8): a follower's operations are its own
+declarations, and the expression uses their names, not the role names. As
 anywhere, prose can stand in for
 the expression (`protocol: ~ close after every session`).
 
@@ -1843,7 +1896,25 @@ The runs are unordered, all of them must finish before the next step, and
 | `extends` | inherits the implementation and may extend it |
 | `implements` | inherits the definition, provides its own implementation |
 | `satisfies` | "accidentally" conforms to an interface |
-| `follows` | adopts a `pattern` (§8): the pattern's members join the component's contract |
+| `follows` | adopts a `pattern` (§8): the component owes a member for each of the pattern's roles, in a shape of its own (§15.4) |
+
+The three main relations form a scale, from the tightest bond to the
+loosest:
+
+| Relation | What it fixes |
+|---|---|
+| `extends` | the implementation: the child inherits it |
+| `implements` | exact names and signatures: the interface, checked |
+| `follows` | intent only: what a member is for and a hint at how; names, kinds and signatures are the follower's own |
+
+A component may follow several patterns, listed after one `follows` and
+separated by commas, and may combine `follows` with the other relations;
+`follows` then comes last:
+
+```
+class Registry follows Singleton, Collection
+class IsonBridge extends StasisApplication follows TwoLegCallback
+```
 
 The relation graphs must be acyclic: a component that reaches itself through
 any chain of `extends`/`implements`/`follows` is an error.
@@ -1894,6 +1965,52 @@ interface ItemContainer
 		should:
 			~ store the item so that contains(item.id) returns true
 ```
+
+### 15.4 Claiming a pattern role: `follows`
+
+In a component that follows a pattern (§8), a member claims one of the
+pattern's roles — it states which intent of the pattern it fulfills:
+
+```
+class Stack follows Collection
+	op push(item Item) -> void follows add
+	op pop() -> Item on fail Empty follows remove
+	op search(id ItemId) -> Item? follows find
+	readonly all Item[]                     // claims all by name
+
+class Config follows Singleton
+	state current Config? follows instance
+	op get() -> view Config follows getInstance
+```
+
+`follows <role>` closes the declaration. On an `op`, `fn` or `hlpr` it
+comes after the return type and any `on fail`; on a property (§9), after
+the type and any ownership modifier — `tool db MySqlStore managed follows
+store`. A bare delegate header (§11.5) takes it in the same place:
+`op search delegates SearchEngine.search follows find`. It sits in the
+declaration, not in a section, so that headers-only views show it, as they
+show `delegates`.
+
+A member named like a role claims that role without writing `follows`, and
+there is no opt-out: a follower whose `add` means something else has to
+rename it. An explicit `follows` takes precedence over the name, so a
+member named `add` that ends with `follows all` claims `all` only. Several
+members may claim the same role (`add` and `addAll`).
+
+The kind of the member is part of the shape, like its name: a `readonly`
+may claim a role the pattern wrote as a `prop` or as an `op`. Lifecycle
+members (§10) claim a role only by name — `init` and `deinit` cannot be
+named otherwise. An override (§15.2) does not repeat `follows`: the claim
+belongs to the parent's declaration, and the override keeps it.
+
+The role is looked up in the patterns the component follows. When two of
+them declare a role of the same name, the bare name is an error and the
+qualified form `Pattern.role` is required.
+
+`follows <role>` naming a role that no followed pattern declares is an
+error, and so is `follows` on a member of a component that follows no
+pattern. The declaration is never compared with the role's: a claim states
+intent, and whether the member fulfills it is judged by the reader (§8).
 
 ## 16. State machines
 
@@ -2014,6 +2131,7 @@ every contradiction is an error, and appears in the table below.
 | `Self` or a marker word bound as a type parameter | §5.10 |
 | the same word declared for two `term`s in one scope | §5.11 |
 | `pattern` referenced outside `follows` (`uses:`, `call`/`use` target, `extends`/`implements`/`satisfies`) | §8 |
+| `steps:` or `must:` under a role of a `pattern` | §8 |
 | second `app` declaration in the corpus | §8 |
 | `app` referenced as a dependency (`uses:`, `call`/`use` target, `extends`/`implements`/`satisfies`) | §8 |
 | environment-event `when` handler outside `app` | §8 |
@@ -2047,6 +2165,9 @@ every contradiction is an error, and appears in the table below.
 | `super.method()` when `method` is not overridden in this class | §15.2 |
 | override header that repeats parameters or return type | §15.2 |
 | `steps:` inside an `interface` | §15.3 |
+| `follows <role>` naming a role that no followed pattern declares | §15.4 |
+| `follows <role>` on a member of a component that follows no pattern | §15.4 |
+| bare `follows <role>` where two followed patterns declare a role of that name (the qualified `Pattern.role` is required) | §15.4 |
 | branch of an `in parallel` block referring to a name bound in a sibling branch | §14.1 |
 | two different additions policies for the same element in one scope | §20.1 |
 
@@ -2056,6 +2177,7 @@ every contradiction is an error, and appears in the table below.
 |---|---|
 | `Record` whose key type the reference language rejects, or a `Map` keyed by a compound type — use `Dict` | §4 |
 | empty dependency list with no `uses: none` (strict mode) | §8.2 |
+| role of a followed `pattern` claimed by no member of the follower (strict mode) | §8 |
 | operation with none of `effects:`, `guarantees purity`, `guarantees semi-purity` (severity TBD) | §12.3 |
 | `otherwise` handler alongside an unfiltered `when` for the same event (can never fire) | §17 |
 | type parameter shadowing a declared corpus type | §5.10 |
@@ -2228,15 +2350,24 @@ mistaken for an oversight.
   could be dropped. The declarators carry real content (intent §11.1, the
   helper pull §11.1, the additions policy §20.1), and bare lines are already
   spoken for — prose without `~` (§3.3) and call steps without `call` (§13).
-- **`abstract`** — a base that must never be instantiated and whose gaps
-  subclasses must fill is a *template*, and the language already has one:
-  a `pattern` (§8) is never instantiated by rule, and its members —
-  implemented ones and bodiless obligations alike — join every follower's
-  contract through `follows` (§15.1). When callers also need the base as
-  a type, pair the pattern with an `interface` (§15.3). Whether the
-  target code realizes the template as an abstract base class is the
-  implementor's decision — like `static`, the mechanics stay out of the
-  contract; forcing them takes a line of prose.
+- **`abstract`** — the word covers two things, and each already has a home.
+  A base that carries shared implementation is an ordinary class that
+  others `extends` (§15.1). That it must never be instantiated, or that
+  every child must override a member, is said in prose — like `static`,
+  the language offers no keyword for it:
+
+  ```
+  class Repository
+  	~ never instantiated directly; every extending class overrides validate
+  	fn validate(record object) -> void
+  ```
+
+  A list of members that every variant must supply, with no shared
+  implementation behind it, is a `pattern` (§8): each follower owes a
+  member for every role (§15.4). When callers also need the base as a
+  type, add an `interface` (§15.3). Whether the target code realizes any
+  of this as an abstract base class is the implementor's decision — the
+  mechanics stay out of the contract.
 
 ## Appendix A: complete example
 
