@@ -1,0 +1,16 @@
+{
+	"name": "@hhhop/site",
+	"version": "0.2.1",
+	"description": "Static website of the hhhop language: a generator that parses the repository's ONBOARDING.md and writes the landing page, the features index and one page per feature as plain HTML, CSS and one small script.",
+	"type": "module",
+	"main": "dist/src/build.mjs",
+	"scripts": {
+		"build": "tsc && node dist/src/main.mjs",
+		"test": "tsc && node --test 'dist/test/*.test.mjs'"
+	},
+	"license": "MIT",
+	"devDependencies": {
+		"@types/node": "^26.2.0",
+		"typescript": "^5.5.0"
+	}
+}

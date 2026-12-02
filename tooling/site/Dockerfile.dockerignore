@@ -1,0 +1,7 @@
+# The build context is the repository root. Send only what the image is built
+# from: ONBOARDING.md and this package, without its local build output.
+*
+!ONBOARDING.md
+!tooling/site
+tooling/site/node_modules
+tooling/site/dist

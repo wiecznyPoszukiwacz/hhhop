@@ -1,0 +1,4094 @@
+{
+ "groups": [
+  {
+   "name": "Types and data",
+   "first": 0,
+   "intro": [],
+   "count": 7
+  },
+  {
+   "name": "Errors",
+   "first": 7,
+   "intro": [],
+   "count": 3
+  },
+  {
+   "name": "Components",
+   "first": 10,
+   "intro": [],
+   "count": 4
+  },
+  {
+   "name": "Operations",
+   "first": 14,
+   "intro": [],
+   "count": 6
+  },
+  {
+   "name": "Contracts",
+   "first": 20,
+   "intro": [],
+   "count": 3
+  },
+  {
+   "name": "Concurrency",
+   "first": 23,
+   "intro": [],
+   "count": 2
+  },
+  {
+   "name": "Relations between components",
+   "first": 25,
+   "intro": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "hhhop has three main relations, from the tightest bond to the loosest (§15.1):",
+       "c": ""
+      }
+     ]
+    },
+    {
+     "kind": "table",
+     "head": [
+      [
+       {
+        "t": "Relation",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "What it fixes",
+        "c": ""
+       }
+      ]
+     ],
+     "rows": [
+      [
+       [
+        {
+         "t": "extends",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "the implementation: the child inherits it",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "implements",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "exact names and signatures: the interface, checked",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "follows",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "intent only: what a member is for and a hint at how",
+         "c": ""
+        }
+       ]
+      ]
+     ]
+    }
+   ],
+   "count": 3
+  },
+  {
+   "name": "Behavior over time",
+   "first": 28,
+   "intro": [],
+   "count": 3
+  },
+  {
+   "name": "Boundaries and process",
+   "first": 31,
+   "intro": [],
+   "count": 2
+  }
+ ],
+ "features": [
+  {
+   "n": 1,
+   "title": "Constrained types",
+   "group": 0,
+   "lede": [
+    {
+     "t": "Most bugs at a system's edge are values that have the right primitive type and the wrong content: an id that is too short, an amount of zero. Languages usually leave this to validation code scattered through the program.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "type",
+       "c": "ic"
+      },
+      {
+       "t": " declares a named type as a base type plus constraint lines (§5.1). There is a catalog of constraints for strings (",
+       "c": ""
+      },
+      {
+       "t": "minLen",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "maxLen",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "startsWith",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "regexp",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "format email",
+       "c": "ic"
+      },
+      {
+       "t": ", …), numbers (",
+       "c": ""
+      },
+      {
+       "t": "min",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "max",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "positive",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "multipleOf",
+       "c": "ic"
+      },
+      {
+       "t": ", …) and arrays (",
+       "c": ""
+      },
+      {
+       "t": "minItems",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "unique",
+       "c": "ic"
+      },
+      {
+       "t": ", …). A constraint the catalog does not name is written as prose, which tooling cannot check but the implementor must honor.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "type ItemId string\n\tminLen 5\n\tmaxLen 10\n\tstartsWith ITM\n\ntype ItemAmount integer\n\tmin 1\n\tmax 999",
+   "ts": "type ItemId = string & { readonly __brand: 'ItemId' }\ntype ItemAmount = number & { readonly __brand: 'ItemAmount' }\n\nfunction parseItemId(value: string): ItemId {\n\tif (value.length < 5 || value.length > 10 || !value.startsWith('ITM')) {\n\t\tthrow new TypeError(`invalid item id: ${value}`)\n\t}\n\treturn value as ItemId\n}\n\nfunction parseItemAmount(value: number): ItemAmount {\n\tif (!Number.isInteger(value) || value < 1 || value > 999) {\n\t\tthrow new TypeError(`invalid item amount: ${value}`)\n\t}\n\treturn value as ItemAmount\n}",
+   "go": "type ItemID string\ntype ItemAmount int\n\nfunc ParseItemID(value string) (ItemID, error) {\n\tif len(value) < 5 || len(value) > 10 || !strings.HasPrefix(value, \"ITM\") {\n\t\treturn \"\", fmt.Errorf(\"invalid item id: %q\", value)\n\t}\n\treturn ItemID(value), nil\n}\n\nfunc ParseItemAmount(value int) (ItemAmount, error) {\n\tif value < 1 || value > 999 {\n\t\treturn 0, fmt.Errorf(\"invalid item amount: %d\", value)\n\t}\n\treturn ItemAmount(value), nil\n}",
+   "keywords": [
+    "type",
+    "minLen",
+    "maxLen",
+    "startsWith"
+   ],
+   "slug": "01-constrained-types",
+   "teaser": "Most bugs at a system's edge are values that have the right primitive type and the wrong content:"
+  },
+  {
+   "n": 2,
+   "title": "Union types",
+   "group": 0,
+   "lede": [
+    {
+     "t": "A union says that a value is one of several types. TypeScript has unions built in; many other languages need a workaround.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "|",
+       "c": "ic"
+      },
+      {
+       "t": " between types, anywhere a type may stand (§5.2). It is TypeScript's notation taken verbatim. How a target without unions renders one is the implementor's decision.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "type Identifier integer | string",
+   "ts": "type Identifier = number | string",
+   "go": "// Go has no union types; a sealed interface is the usual stand-in.\ntype Identifier interface{ isIdentifier() }\n\ntype IntIdentifier int\ntype StringIdentifier string\n\nfunc (IntIdentifier) isIdentifier()    {}\nfunc (StringIdentifier) isIdentifier() {}",
+   "keywords": [
+    "|"
+   ],
+   "slug": "02-union-types",
+   "teaser": "A union says that a value is one of several types."
+  },
+  {
+   "n": 3,
+   "title": "Enumerations",
+   "group": 0,
+   "lede": [
+    {
+     "t": "An enumeration is a closed set of named values.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "enum",
+       "c": "ic"
+      },
+      {
+       "t": " with a base type of ",
+       "c": ""
+      },
+      {
+       "t": "string",
+       "c": "ic"
+      },
+      {
+       "t": " or ",
+       "c": ""
+      },
+      {
+       "t": "integer",
+       "c": "ic"
+      },
+      {
+       "t": " and a list of members (§5.3). In the multi-line form the first word is the member name and everything after it is the value, so multi-word values need no quotes; when the value equals the name it can be left out. A single-line form with ",
+       "c": ""
+      },
+      {
+       "t": "name = 'value'",
+       "c": "ic"
+      },
+      {
+       "t": " pairs also exists.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "enum OrderStatus string\n\tpending awaiting payment\n\tpaid\n\tshipped\n\nenum Permission integer\n\tread 1\n\twrite 2\n\tdelete 4",
+   "ts": "const OrderStatus = {\n\tpending: 'awaiting payment',\n\tpaid: 'paid',\n\tshipped: 'shipped',\n} as const\ntype OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus]\n\nconst Permission = { read: 1, write: 2, delete: 4 } as const\ntype Permission = (typeof Permission)[keyof typeof Permission]",
+   "go": "type OrderStatus string\n\nconst (\n\tOrderStatusPending OrderStatus = \"awaiting payment\"\n\tOrderStatusPaid    OrderStatus = \"paid\"\n\tOrderStatusShipped OrderStatus = \"shipped\"\n)\n\ntype Permission int\n\nconst (\n\tPermissionRead   Permission = 1\n\tPermissionWrite  Permission = 2\n\tPermissionDelete Permission = 4\n)",
+   "keywords": [
+    "enum",
+    "string",
+    "integer",
+    "name = 'value'"
+   ],
+   "slug": "03-enumerations",
+   "teaser": "An enumeration is a closed set of named values."
+  },
+  {
+   "n": 4,
+   "title": "Structures",
+   "group": 0,
+   "lede": [
+    {
+     "t": "A structure is a record of named, typed fields.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "struct",
+       "c": "ic"
+      },
+      {
+       "t": " with one field per line: name, then type (§5.4). A ",
+       "c": ""
+      },
+      {
+       "t": "?",
+       "c": "ic"
+      },
+      {
+       "t": " after the type makes the field optional, and a default value does the same. A field may carry its own constraint lines, like a ",
+       "c": ""
+      },
+      {
+       "t": "type",
+       "c": "ic"
+      },
+      {
+       "t": ". Structures may be recursive.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "struct Item\n\tid ItemId\n\tamount ItemAmount\n\tnote string?\n\twrapAsGift bool = false\n\tdiscountPercent integer\n\t\tmin 0\n\t\tmax 100",
+   "ts": "interface Item {\n\tid: ItemId\n\tamount: ItemAmount\n\tnote?: string\n\twrapAsGift: boolean\n\tdiscountPercent: number // 0..100, validated on construction\n}\n\nfunction makeItem(input: Omit<Item, 'wrapAsGift'> & { wrapAsGift?: boolean }): Item {\n\tif (input.discountPercent < 0 || input.discountPercent > 100) {\n\t\tthrow new TypeError('discountPercent out of range')\n\t}\n\treturn { wrapAsGift: false, ...input }\n}",
+   "go": "type Item struct {\n\tID              ItemID\n\tAmount          ItemAmount\n\tNote            *string // nil when absent\n\tWrapAsGift      bool    // zero value is the default\n\tDiscountPercent int     // 0..100, validated on construction\n}\n\nfunc NewItem(item Item) (Item, error) {\n\tif item.DiscountPercent < 0 || item.DiscountPercent > 100 {\n\t\treturn Item{}, errors.New(\"discountPercent out of range\")\n\t}\n\treturn item, nil\n}",
+   "keywords": [
+    "struct",
+    "?",
+    "type"
+   ],
+   "slug": "04-structures",
+   "teaser": "A structure is a record of named, typed fields."
+  },
+  {
+   "n": 5,
+   "title": "Optional values",
+   "group": 0,
+   "lede": [
+    {
+     "t": "\"There may be no value, and that is not an error\" is a third outcome next to a value and a failure. Languages spell it ",
+     "c": ""
+    },
+    {
+     "t": "null",
+     "c": "ic"
+    },
+    {
+     "t": ", ",
+     "c": ""
+    },
+    {
+     "t": "undefined",
+     "c": "ic"
+    },
+    {
+     "t": ", ",
+     "c": ""
+    },
+    {
+     "t": "Option",
+     "c": "ic"
+    },
+    {
+     "t": ", ",
+     "c": ""
+    },
+    {
+     "t": "Maybe",
+     "c": "ic"
+    },
+    {
+     "t": " or a second return value.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "A ",
+       "c": ""
+      },
+      {
+       "t": "?",
+       "c": "ic"
+      },
+      {
+       "t": " after any type (§5.8): a return type, a property, a parameter, a field, a generic argument. The concept is abstract on purpose: a spec never writes ",
+       "c": ""
+      },
+      {
+       "t": "| null",
+       "c": "ic"
+      },
+      {
+       "t": " or ",
+       "c": ""
+      },
+      {
+       "t": "| undefined",
+       "c": "ic"
+      },
+      {
+       "t": "; how absence is rendered is the target language's business. ",
+       "c": ""
+      },
+      {
+       "t": "Item?[]",
+       "c": "ic"
+      },
+      {
+       "t": " is an array of optional items, ",
+       "c": ""
+      },
+      {
+       "t": "Item[]?",
+       "c": "ic"
+      },
+      {
+       "t": " an optional array.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class Catalog\n\tstate items Item[]\n\n\top find(id ItemId) -> Item?\n\t\t~ the item with this id, if the catalog has one",
+   "ts": "class Catalog {\n\tprivate items: Item[] = []\n\n\tpublic find(id: ItemId): Item | undefined {\n\t\tconst found = this.items.find((item) => item.id === id)\n\t\treturn found ? { ...found } : undefined\n\t}\n}",
+   "go": "type Catalog struct {\n\titems []Item\n}\n\n// Find reports the item with this id; ok is false when there is none.\nfunc (c *Catalog) Find(id ItemID) (item Item, ok bool) {\n\tfor _, candidate := range c.items {\n\t\tif candidate.ID == id {\n\t\t\treturn candidate, true\n\t\t}\n\t}\n\treturn Item{}, false\n}",
+   "keywords": [
+    "?",
+    "| null",
+    "| undefined",
+    "Item?[]"
+   ],
+   "slug": "05-optional-values",
+   "teaser": "\"There may be no value, and that is not an error\" is a third outcome next to a value and a failure."
+  },
+  {
+   "n": 6,
+   "title": "Constants",
+   "group": 0,
+   "lede": [
+    {
+     "t": "A constant is a named value known when the spec is written.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "const NAME Type = value",
+       "c": "ic"
+      },
+      {
+       "t": ", with SCREAMING_CASE names (§5.5). Compound values are written as JSON, inline or as an indented block. Because the value is fully known, tooling checks it against the declared type and its constraints.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "const MAX_AMOUNT integer = 100\n\nconst SUPPORTED_CURRENCIES string[] = [\"EUR\", \"PLN\", \"USD\"]\n\nstruct RetryConfig\n\tretries integer\n\ttimeoutMs integer\n\nconst DEFAULT_RETRY RetryConfig\n\t{\n\t\t\"retries\": 3,\n\t\t\"timeoutMs\": 5000\n\t}",
+   "ts": "const MAX_AMOUNT = 100\n\nconst SUPPORTED_CURRENCIES: readonly string[] = ['EUR', 'PLN', 'USD']\n\ninterface RetryConfig {\n\tretries: number\n\ttimeoutMs: number\n}\n\nconst DEFAULT_RETRY: Readonly<RetryConfig> = { retries: 3, timeoutMs: 5000 }",
+   "go": "const MaxAmount = 100\n\nvar SupportedCurrencies = []string{\"EUR\", \"PLN\", \"USD\"}\n\ntype RetryConfig struct {\n\tRetries   int\n\tTimeoutMs int\n}\n\nvar DefaultRetry = RetryConfig{Retries: 3, TimeoutMs: 5000}",
+   "keywords": [
+    "const NAME Type = value"
+   ],
+   "slug": "06-constants",
+   "teaser": "A constant is a named value known when the spec is written."
+  },
+  {
+   "n": 7,
+   "title": "Generic types",
+   "group": 0,
+   "lede": [
+    {
+     "t": "Generics let one declaration work for many types.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "A ",
+       "c": ""
+      },
+      {
+       "t": "type",
+       "c": "ic"
+      },
+      {
+       "t": " or ",
+       "c": ""
+      },
+      {
+       "t": "struct",
+       "c": "ic"
+      },
+      {
+       "t": " declaration and an ",
+       "c": ""
+      },
+      {
+       "t": "op",
+       "c": "ic"
+      },
+      {
+       "t": "/",
+       "c": ""
+      },
+      {
+       "t": "fn",
+       "c": "ic"
+      },
+      {
+       "t": "/",
+       "c": ""
+      },
+      {
+       "t": "hlpr",
+       "c": "ic"
+      },
+      {
+       "t": " header may bind type parameters in ",
+       "c": ""
+      },
+      {
+       "t": "<>",
+       "c": "ic"
+      },
+      {
+       "t": " after the name (§5.10). That is all: there is no constraint syntax (",
+       "c": ""
+      },
+      {
+       "t": "T extends …",
+       "c": "ic"
+      },
+      {
+       "t": " is reserved) and no inference rules of hhhop's own, and components themselves are not parametric in v1. Bounds are stated in prose.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "struct Page<T>\n\titems T[]\n\ttotal integer\n\nutility Pages\n\top map<T, U>(page Page<T>, convertItem fn(T) -> U) -> Page<U>\n\t\t~ converts every item and keeps the total",
+   "ts": "interface Page<T> {\n\titems: T[]\n\ttotal: number\n}\n\nfunction mapPage<T, U>(page: Page<T>, convertItem: (item: T) => U): Page<U> {\n\treturn { items: page.items.map(convertItem), total: page.total }\n}",
+   "go": "type Page[T any] struct {\n\tItems []T\n\tTotal int\n}\n\nfunc MapPage[T, U any](page Page[T], convertItem func(T) U) Page[U] {\n\titems := make([]U, 0, len(page.Items))\n\tfor _, item := range page.Items {\n\t\titems = append(items, convertItem(item))\n\t}\n\treturn Page[U]{Items: items, Total: page.Total}\n}",
+   "keywords": [
+    "type",
+    "struct",
+    "op",
+    "fn"
+   ],
+   "slug": "07-generic-types",
+   "teaser": "Generics let one declaration work for many types."
+  },
+  {
+   "n": 8,
+   "title": "The error catalog and thrown exceptions",
+   "group": 1,
+   "lede": [
+    {
+     "t": "An exception interrupts the normal flow and travels up the call stack. In most languages nothing in a function's signature says which exceptions may escape it.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Every error is declared once with ",
+       "c": ""
+      },
+      {
+       "t": "error",
+       "c": "ic"
+      },
+      {
+       "t": ", with a prose description or payload fields (§6.1). An operation that may throw says so in one of two ways (§6.2): ",
+       "c": ""
+      },
+      {
+       "t": "throws: X",
+       "c": "ic"
+      },
+      {
+       "t": " leaves the place open, ",
+       "c": ""
+      },
+      {
+       "t": "throw X",
+       "c": "ic"
+      },
+      {
+       "t": " in the body fixes the exact point. An ",
+       "c": ""
+      },
+      {
+       "t": "op",
+       "c": "ic"
+      },
+      {
+       "t": " must declare every exception it lets escape; an internal ",
+       "c": ""
+      },
+      {
+       "t": "fn",
+       "c": "ic"
+      },
+      {
+       "t": " propagates its callees' exceptions silently.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "error TooMuch\n\t~ raised when a cart line would exceed the ItemAmount maximum\n\nerror ParseError\n\tline integer\n\tcolumn integer\n\nclass ShoppingCart\n\tstate contents Item[]\n\n\top add(item Item) -> void\n\t\tsteps:\n\t\t\tif ~ the new amount for this item would exceed MAX_AMOUNT -> throw TooMuch\n\t\t\tcontents push",
+   "ts": "class TooMuch extends Error {}\n\nclass ParseError extends Error {\n\tpublic constructor(\n\t\tpublic readonly line: number,\n\t\tpublic readonly column: number,\n\t) {\n\t\tsuper(`parse error at ${line}:${column}`)\n\t}\n}\n\nclass ShoppingCart {\n\tprivate contents: Item[] = []\n\n\tpublic add(item: Item): void {\n\t\tconst inCart = this.contents.find((line) => line.id === item.id)?.amount ?? 0\n\t\tif (inCart + item.amount > MAX_AMOUNT) {\n\t\t\tthrow new TooMuch()\n\t\t}\n\t\tthis.contents.push({ ...item })\n\t}\n}",
+   "go": "// Go has no exceptions. In this mapping a thrown error becomes a returned\n// `error` that callers match with errors.Is / errors.As.\nvar ErrTooMuch = errors.New(\"cart line would exceed the maximum amount\")\n\ntype ParseError struct {\n\tLine   int\n\tColumn int\n}\n\nfunc (e *ParseError) Error() string {\n\treturn fmt.Sprintf(\"parse error at %d:%d\", e.Line, e.Column)\n}\n\ntype ShoppingCart struct {\n\tcontents []Item\n}\n\nfunc (c *ShoppingCart) Add(item Item) error {\n\tinCart := 0\n\tfor _, line := range c.contents {\n\t\tif line.ID == item.ID {\n\t\t\tinCart = int(line.Amount)\n\t\t}\n\t}\n\tif inCart+int(item.Amount) > MaxAmount {\n\t\treturn ErrTooMuch\n\t}\n\tc.contents = append(c.contents, item)\n\treturn nil\n}",
+   "keywords": [
+    "error",
+    "throws: X",
+    "throw X",
+    "op"
+   ],
+   "slug": "08-the-error-catalog-and-thrown-exceptions",
+   "teaser": "An exception interrupts the normal flow and travels up the call stack."
+  },
+  {
+   "n": 9,
+   "title": "Returned errors",
+   "group": 1,
+   "lede": [
+    {
+     "t": "Some failures are an expected outcome rather than an emergency: a record that is not there, a write the storage rejected. Returning them as values makes the caller deal with them.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "on fail",
+       "c": "ic"
+      },
+      {
+       "t": " after the return type lists the errors an operation may ",
+       "c": ""
+      },
+      {
+       "t": "return",
+       "c": "b"
+      },
+      {
+       "t": " (§6.3). ",
+       "c": ""
+      },
+      {
+       "t": "bool on fail WriteError",
+       "c": "ic"
+      },
+      {
+       "t": " is not the union ",
+       "c": ""
+      },
+      {
+       "t": "bool | WriteError",
+       "c": "ic"
+      },
+      {
+       "t": ": it is a result — exactly one of a success carrying the value or a failure carrying the error. In the body, ",
+       "c": ""
+      },
+      {
+       "t": "fail with X",
+       "c": "ic"
+      },
+      {
+       "t": " marks the point of failure. One operation may combine both mechanisms: domain failures returned, transport failures thrown.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "error WriteError\n\t~ persistent storage rejected the write\nerror ConnectionError\n\t~ storage is unreachable\n\nclass CartStore\n\ttool db CartDb supplied\n\n\top save(items Item[]) -> bool on fail WriteError\n\t\tthrows: ConnectionError\n\t\tsteps:\n\t\t\tif ~ db refuses the write -> fail with WriteError\n\t\t\treturn true",
+   "ts": "type Result<T, E> = { ok: true; value: T } | { ok: false; error: E }\n\nclass WriteError extends Error {}\nclass ConnectionError extends Error {}\n\nclass CartStore {\n\tpublic constructor(private readonly db: CartDb) {}\n\n\t/** Throws ConnectionError; returns WriteError as a failed result. */\n\tpublic save(items: Item[]): Result<boolean, WriteError> {\n\t\tconst accepted = this.db.write(items) // may throw ConnectionError\n\t\tif (!accepted) {\n\t\t\treturn { ok: false, error: new WriteError() }\n\t\t}\n\t\treturn { ok: true, value: true }\n\t}\n}",
+   "go": "var (\n\tErrWrite      = errors.New(\"storage rejected the write\")\n\tErrConnection = errors.New(\"storage is unreachable\")\n)\n\ntype CartStore struct {\n\tdb CartDB\n}\n\n// Save returns ErrWrite when the storage refuses the items, and\n// ErrConnection when it cannot be reached. Go carries both kinds of\n// failure in the same `error` value; the doc comment keeps them apart.\nfunc (s *CartStore) Save(items []Item) (bool, error) {\n\taccepted, err := s.db.Write(items)\n\tif err != nil {\n\t\treturn false, fmt.Errorf(\"%w: %v\", ErrConnection, err)\n\t}\n\tif !accepted {\n\t\treturn false, ErrWrite\n\t}\n\treturn true, nil\n}",
+   "keywords": [
+    "on fail",
+    "bool on fail WriteError",
+    "bool | WriteError",
+    "fail with X"
+   ],
+   "slug": "09-returned-errors",
+   "teaser": "Some failures are an expected outcome rather than an emergency:"
+  },
+  {
+   "n": 10,
+   "title": "Handling a callee's errors",
+   "group": 1,
+   "lede": [
+    {
+     "t": "Calling something that can fail raises the question of what happens to each failure: is it handled here, translated, or passed on?",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "on",
+       "c": "ic"
+      },
+      {
+       "t": " lines under a ",
+       "c": ""
+      },
+      {
+       "t": "call",
+       "c": "ic"
+      },
+      {
+       "t": " step describe the handling per error (§6.4). ",
+       "c": ""
+      },
+      {
+       "t": "on error",
+       "c": "ic"
+      },
+      {
+       "t": " is the catch-all. ",
+       "c": ""
+      },
+      {
+       "t": "on * -> fail with *",
+       "c": "ic"
+      },
+      {
+       "t": " turns every remaining exception of the callee into a returned error of the same name, which keeps long ladders short.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "error CheckoutFailed\n\t~ the cart could not be persisted\n\nclass Checkout\n\tuses: CartStore\n\n\top persist(items Item[]) -> void on fail CheckoutFailed\n\t\tsteps:\n\t\t\tcall CartStore.save(items)\n\t\t\t\ton WriteError -> fail with CheckoutFailed\n\t\t\t\ton ConnectionError -> ~ retry once, then fail with CheckoutFailed",
+   "ts": "class CheckoutFailed extends Error {}\n\nclass Checkout {\n\tpublic constructor(private readonly store: CartStore) {}\n\n\tpublic persist(items: Item[]): Result<void, CheckoutFailed> {\n\t\tfor (let attempt = 0; attempt < 2; attempt++) {\n\t\t\ttry {\n\t\t\t\tconst saved = this.store.save(items)\n\t\t\t\tif (!saved.ok) {\n\t\t\t\t\treturn { ok: false, error: new CheckoutFailed() }\n\t\t\t\t}\n\t\t\t\treturn { ok: true, value: undefined }\n\t\t\t} catch (error) {\n\t\t\t\tif (!(error instanceof ConnectionError)) {\n\t\t\t\t\tthrow error\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\treturn { ok: false, error: new CheckoutFailed() }\n\t}\n}",
+   "go": "var ErrCheckoutFailed = errors.New(\"the cart could not be persisted\")\n\ntype Checkout struct {\n\tstore *CartStore\n}\n\nfunc (c *Checkout) Persist(items []Item) error {\n\tfor attempt := 0; attempt < 2; attempt++ {\n\t\t_, err := c.store.Save(items)\n\t\tswitch {\n\t\tcase err == nil:\n\t\t\treturn nil\n\t\tcase errors.Is(err, ErrWrite):\n\t\t\treturn ErrCheckoutFailed\n\t\tcase errors.Is(err, ErrConnection):\n\t\t\tcontinue // retry once\n\t\tdefault:\n\t\t\treturn err\n\t\t}\n\t}\n\treturn ErrCheckoutFailed\n}",
+   "keywords": [
+    "on",
+    "call",
+    "on error",
+    "on * -> fail with *"
+   ],
+   "slug": "10-handling-a-callees-errors",
+   "teaser": "Calling something that can fail raises the question of what happens to each failure:"
+  },
+  {
+   "n": 11,
+   "title": "Classes and other component kinds",
+   "group": 2,
+   "lede": [
+    {
+     "t": "A system is built from units: classes, services, modules of functions, third-party packages. They differ less in syntax than in how they are created and called.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "A component declaration opens with a ",
+       "c": ""
+      },
+      {
+       "t": "kind",
+       "c": "b"
+      },
+      {
+       "t": " and a name (§8). The kind states how the unit is invoked and where it comes from:",
+       "c": ""
+      }
+     ]
+    },
+    {
+     "kind": "table",
+     "head": [
+      [
+       {
+        "t": "Kind",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "Meaning",
+        "c": ""
+       }
+      ]
+     ],
+     "rows": [
+      [
+       [
+        {
+         "t": "class",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "a class in the target language",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "service",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "a long-lived, single-responsibility instance used in-process",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "utility",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "a container of pure, stateless functions, with no instance",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "api",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "a remotely callable surface (see 32)",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "external",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "a module from outside the project; declare only what you use",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "executable",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "a binary to run",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "component",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "a technically unspecified part of the system",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "app",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "the application as a whole, the root of the dependency graph",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "pattern",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "a design shape to follow (see 28)",
+         "c": ""
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Prose directly under the header is the component's description. The standard library needs no declaration at all: ",
+       "c": ""
+      },
+      {
+       "t": "call stdlib.foo()",
+       "c": "ic"
+      },
+      {
+       "t": " is always legal.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "service PriceService\n\t~ Computes prices for cart lines. One instance serves the whole process.\n\n\top quote(item Item) -> integer\n\t\t~ price of the line in minor currency units\n\nutility Money\n\top format(amountMinor integer, currency string) -> string\n\t\t~ renders minor units as a decimal amount with the currency code\n\nexternal CartDb\n\t~ the vendor's client library for the cart database\n\top write(items Item[]) -> bool",
+   "ts": "import { CartDb } from 'vendor-cart-db' // external: used, not specified\n\nclass PriceService {\n\tpublic quote(item: Item): number {\n\t\treturn unitPriceOf(item.id) * item.amount\n\t}\n}\n\n// utility: no instance, plain functions\nexport function formatMoney(amountMinor: number, currency: string): string {\n\treturn `${(amountMinor / 100).toFixed(2)} ${currency}`\n}",
+   "go": "// external: CartDb comes from the vendor's module; it is used, not specified.\n\ntype PriceService struct{}\n\nfunc (s *PriceService) Quote(item Item) int {\n\treturn unitPriceOf(item.ID) * int(item.Amount)\n}\n\n// utility: no instance, a package-level function\nfunc FormatMoney(amountMinor int, currency string) string {\n\treturn fmt.Sprintf(\"%.2f %s\", float64(amountMinor)/100, currency)\n}",
+   "keywords": [
+    "call stdlib.foo()"
+   ],
+   "slug": "11-classes-and-other-component-kinds",
+   "teaser": "A system is built from units:"
+  },
+  {
+   "n": 12,
+   "title": "Properties and encapsulation",
+   "group": 2,
+   "lede": [
+    {
+     "t": "Encapsulation separates what a component shows from what it keeps to itself.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Declarators that state the role of each piece of state (§9): ",
+       "c": ""
+      },
+      {
+       "t": "state",
+       "c": "ic"
+      },
+      {
+       "t": " is private, ",
+       "c": ""
+      },
+      {
+       "t": "prop",
+       "c": "ic"
+      },
+      {
+       "t": " is public and read-write, ",
+       "c": ""
+      },
+      {
+       "t": "readonly",
+       "c": "ic"
+      },
+      {
+       "t": " is public and read-only. A ",
+       "c": ""
+      },
+      {
+       "t": "prop",
+       "c": "ic"
+      },
+      {
+       "t": " or ",
+       "c": ""
+      },
+      {
+       "t": "readonly",
+       "c": "ic"
+      },
+      {
+       "t": " may carry ",
+       "c": ""
+      },
+      {
+       "t": "get()",
+       "c": "ic"
+      },
+      {
+       "t": " and ",
+       "c": ""
+      },
+      {
+       "t": "set(value)",
+       "c": "ic"
+      },
+      {
+       "t": " accessor sections, described like operations (§9.1). Member names share one namespace: a property and a method cannot have the same name, and a parameter cannot be named like a member (§9.2).",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class Document\n\tstate lines string[]\n\treadonly version integer\n\tprop title string\n\t\tset(value)\n\t\t\t~ stores the value trimmed of surrounding whitespace",
+   "ts": "class Document {\n\tprivate lines: string[] = []\n\tprivate currentVersion = 0\n\tprivate currentTitle = ''\n\n\tpublic get version(): number {\n\t\treturn this.currentVersion\n\t}\n\n\tpublic get title(): string {\n\t\treturn this.currentTitle\n\t}\n\n\tpublic set title(value: string) {\n\t\tthis.currentTitle = value.trim()\n\t}\n}",
+   "go": "type Document struct {\n\tlines   []string\n\tversion int\n\ttitle   string\n}\n\nfunc (d *Document) Version() int { return d.version }\n\nfunc (d *Document) Title() string { return d.title }\n\nfunc (d *Document) SetTitle(value string) {\n\td.title = strings.TrimSpace(value)\n}",
+   "keywords": [
+    "state",
+    "prop",
+    "readonly",
+    "get()"
+   ],
+   "slug": "12-properties-and-encapsulation",
+   "teaser": "Encapsulation separates what a component shows from what it keeps to itself."
+  },
+  {
+   "n": 13,
+   "title": "Dependencies and injection",
+   "group": 2,
+   "lede": [
+    {
+     "t": "A component rarely works alone. Which other components it needs, who creates them and who closes them are facts that code usually hides in constructors and containers.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "list",
+     "items": [
+      [
+       {
+        "t": "uses: D",
+        "c": "ic"
+       },
+       {
+        "t": " declares a dependency without fixing where it is used; a ",
+        "c": ""
+       },
+       {
+        "t": "call D.method()",
+        "c": "ic"
+       },
+       {
+        "t": " in a body declares one at a concrete place. The full dependency list is the union, and tooling derives the dependency graph from it (§8.2). A component without dependencies says ",
+        "c": ""
+       },
+       {
+        "t": "uses: none",
+        "c": "ic"
+       },
+       {
+        "t": ".",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "tool",
+        "c": "ic"
+       },
+       {
+        "t": " holds an out-of-domain executor the component uses instrumentally (a database session, an HTTP client); ",
+        "c": ""
+       },
+       {
+        "t": "part",
+        "c": "ic"
+       },
+       {
+        "t": " holds a domain component this one is composed of (§9).",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "supplied",
+        "c": "ic"
+       },
+       {
+        "t": " says the environment provides a ready instance; ",
+        "c": ""
+       },
+       {
+        "t": "managed",
+        "c": "ic"
+       },
+       {
+        "t": " says the component creates and closes it itself. The wiring mechanism is never part of the contract.",
+        "c": ""
+       }
+      ]
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class OrderService\n\tuses: Mailer\n\ttool store OrderStore supplied\n\ttool cache CacheClient managed\n\tpart pricing PriceCalculator\n\n\top place(order Order) -> void\n\t\tsteps:\n\t\t\tcall PriceCalculator.total(order)\n\t\t\tcall OrderStore.save(order)\n\t\t\tcall Mailer.sendConfirmation(order)",
+   "ts": "class OrderService {\n\tprivate readonly cache = new CacheClient() // managed: created here, closed in deinit (not shown)\n\tprivate readonly pricing = new PriceCalculator() // part of this component\n\n\tpublic constructor(\n\t\tprivate readonly store: OrderStore, // supplied\n\t\tprivate readonly mailer: Mailer,\n\t) {}\n\n\tpublic place(order: Order): void {\n\t\tthis.pricing.total(order)\n\t\tthis.store.save(order)\n\t\tthis.mailer.sendConfirmation(order)\n\t}\n}",
+   "go": "type OrderService struct {\n\tstore   OrderStore       // supplied\n\tmailer  Mailer           // dependency from uses:\n\tcache   *CacheClient     // managed: created here, closed in deinit (not shown)\n\tpricing *PriceCalculator // part of this component\n}\n\nfunc NewOrderService(store OrderStore, mailer Mailer) *OrderService {\n\treturn &OrderService{\n\t\tstore:   store,\n\t\tmailer:  mailer,\n\t\tcache:   NewCacheClient(),\n\t\tpricing: &PriceCalculator{},\n\t}\n}\n\nfunc (s *OrderService) Place(order Order) {\n\ts.pricing.Total(order)\n\ts.store.Save(order)\n\ts.mailer.SendConfirmation(order)\n}",
+   "keywords": [
+    "uses: D",
+    "call D.method()",
+    "uses: none",
+    "tool"
+   ],
+   "slug": "13-dependencies-and-injection",
+   "teaser": "A component rarely works alone."
+  },
+  {
+   "n": 14,
+   "title": "Lifecycle",
+   "group": 2,
+   "lede": [
+    {
+     "t": "An instance has to be brought into a usable state and, often, released. Constructors, factories, destructors and disposers are different mechanics for the same two moments.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Two lifecycle members (§10). ",
+       "c": ""
+      },
+      {
+       "t": "init(...)",
+       "c": "ic"
+      },
+      {
+       "t": " brings an instance into a usable state; it declares no return type and may throw. ",
+       "c": ""
+      },
+      {
+       "t": "deinit()",
+       "c": "ic"
+      },
+      {
+       "t": " releases the instance and takes no parameters. Both state intent only: constructor or factory, destructor or ",
+       "c": ""
+      },
+      {
+       "t": "Close()",
+       "c": "ic"
+      },
+      {
+       "t": " is the implementor's decision. A dependency listed among ",
+       "c": ""
+      },
+      {
+       "t": "init",
+       "c": "ic"
+      },
+      {
+       "t": "'s parameters is thereby supplied.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class Session\n\ttool db DbConnection managed\n\n\tinit(url string)\n\t\tthrows: ConnectionError\n\t\tsteps:\n\t\t\t~ open db at url\n\n\tdeinit()\n\t\tsteps:\n\t\t\t~ close db",
+   "ts": "class Session implements Disposable {\n\tprivate constructor(private readonly db: DbConnection) {}\n\n\t/** Throws ConnectionError when the database cannot be reached. */\n\tpublic static open(url: string): Session {\n\t\treturn new Session(DbConnection.open(url))\n\t}\n\n\tpublic [Symbol.dispose](): void {\n\t\tthis.db.close()\n\t}\n}\n\n// usage: `using session = Session.open(url)`",
+   "go": "type Session struct {\n\tdb *DbConnection\n}\n\nfunc NewSession(url string) (*Session, error) {\n\tdb, err := OpenDbConnection(url)\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"%w: %v\", ErrConnection, err)\n\t}\n\treturn &Session{db: db}, nil\n}\n\nfunc (s *Session) Close() error {\n\treturn s.db.Close()\n}\n\n// usage: `defer session.Close()`",
+   "keywords": [
+    "init(...)",
+    "deinit()",
+    "Close()",
+    "init"
+   ],
+   "slug": "14-lifecycle",
+   "teaser": "An instance has to be brought into a usable state and, often, released."
+  },
+  {
+   "n": 15,
+   "title": "Public and internal operations",
+   "group": 3,
+   "lede": [
+    {
+     "t": "Not every function of a component is meant for its users.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Three declarators with the same header shape, ",
+       "c": ""
+      },
+      {
+       "t": "name(parameters) -> ReturnType",
+       "c": "ic"
+      },
+      {
+       "t": ", that differ in intent (§11.1):",
+       "c": ""
+      }
+     ]
+    },
+    {
+     "kind": "list",
+     "items": [
+      [
+       {
+        "t": "op",
+        "c": "ic"
+       },
+       {
+        "t": " is intended to be called from outside the component;",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "fn",
+        "c": "ic"
+       },
+       {
+        "t": " is intended for the component's own use;",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "hlpr",
+        "c": "ic"
+       },
+       {
+        "t": " is a small helper outside the main flow. It does not have to be named in any body: its existence invites the implementor to use it wherever it fits.",
+        "c": ""
+       }
+      ]
+     ]
+    },
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "This is intent, not access control. The suggested mapping is ",
+       "c": ""
+      },
+      {
+       "t": "op",
+       "c": "ic"
+      },
+      {
+       "t": " to public and ",
+       "c": ""
+      },
+      {
+       "t": "fn",
+       "c": "ic"
+      },
+      {
+       "t": "/",
+       "c": ""
+      },
+      {
+       "t": "hlpr",
+       "c": "ic"
+      },
+      {
+       "t": " to private (§21.1). A header without a return type reads as ",
+       "c": ""
+      },
+      {
+       "t": "-> void",
+       "c": "ic"
+      },
+      {
+       "t": ", and ",
+       "c": ""
+      },
+      {
+       "t": "-> never",
+       "c": "ic"
+      },
+      {
+       "t": " marks an operation that does not return normally.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class ShoppingCart\n\tstate contents Item[]\n\n\top add(item Item) -> void\n\t\tthrows: DuplicateItem\n\t\tsteps:\n\t\t\tcall .ensureNotDuplicate(item.id)\n\t\t\tcontents push\n\n\tfn ensureNotDuplicate(id ItemId) -> void\n\t\tthrows: DuplicateItem\n\n\thlpr describe(item Item) -> string\n\t\t~ short text for log lines: id and amount",
+   "ts": "class ShoppingCart {\n\tprivate contents: Item[] = []\n\n\tpublic add(item: Item): void {\n\t\tthis.ensureNotDuplicate(item.id)\n\t\tthis.contents.push({ ...item })\n\t}\n\n\tprivate ensureNotDuplicate(id: ItemId): void {\n\t\tif (this.contents.some((item) => item.id === id)) {\n\t\t\tthrow new DuplicateItem()\n\t\t}\n\t}\n}\n\n// hlpr: a module-local function\nfunction describe(item: Item): string {\n\treturn `${item.id} x${item.amount}`\n}",
+   "go": "type ShoppingCart struct {\n\tcontents []Item\n}\n\nfunc (c *ShoppingCart) Add(item Item) error {\n\tif err := c.ensureNotDuplicate(item.ID); err != nil {\n\t\treturn err\n\t}\n\tc.contents = append(c.contents, item)\n\treturn nil\n}\n\nfunc (c *ShoppingCart) ensureNotDuplicate(id ItemID) error {\n\tfor _, item := range c.contents {\n\t\tif item.ID == id {\n\t\t\treturn ErrDuplicateItem\n\t\t}\n\t}\n\treturn nil\n}\n\n// hlpr: an unexported package-level function\nfunc describe(item Item) string {\n\treturn fmt.Sprintf(\"%s x%d\", item.ID, item.Amount)\n}",
+   "keywords": [
+    "op",
+    "fn",
+    "hlpr",
+    "-> void"
+   ],
+   "slug": "15-public-and-internal-operations",
+   "teaser": "Not every function of a component is meant for its users."
+  },
+  {
+   "n": 16,
+   "title": "Parameters",
+   "group": 3,
+   "lede": [
+    {
+     "t": "Parameters come with questions a signature often leaves open: is this one optional, what is its default, will the function modify what I pass?",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "(§11.2, §5.6)",
+       "c": ""
+      }
+     ]
+    },
+    {
+     "kind": "list",
+     "items": [
+      [
+       {
+        "t": "Three forms:",
+        "c": "b"
+       },
+       {
+        "t": " ",
+        "c": ""
+       },
+       {
+        "t": "name Type",
+        "c": "ic"
+       },
+       {
+        "t": "; a bare ",
+        "c": ""
+       },
+       {
+        "t": "name",
+        "c": "ic"
+       },
+       {
+        "t": " whose type comes from the ",
+        "c": ""
+       },
+       {
+        "t": "param",
+        "c": "ic"
+       },
+       {
+        "t": " dictionary; and ",
+        "c": ""
+       },
+       {
+        "t": "name Type = default",
+        "c": "ic"
+       },
+       {
+        "t": ", which makes the parameter optional.",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "The ",
+        "c": "b"
+       },
+       {
+        "t": "param",
+        "c": "ic"
+       },
+       {
+        "t": " dictionary",
+        "c": "b"
+       },
+       {
+        "t": " binds a parameter name to a type once, so the same name means the same thing throughout its scope: a component, a file or the whole corpus.",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "A leading ",
+        "c": "b"
+       },
+       {
+        "t": "&",
+        "c": "ic"
+       },
+       {
+        "t": " says the operation mutates the passed object. Without it the implementation must not mutate the argument.",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "A ",
+        "c": "b"
+       },
+       {
+        "t": "params:",
+        "c": "ic"
+       },
+       {
+        "t": " section",
+        "c": "b"
+       },
+       {
+        "t": " adds prose or constraints to individual parameters (§12.13).",
+        "c": ""
+       }
+      ]
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "param itemId ItemId\n\nclass Inventory\n\top reserve(itemId, amount ItemAmount = 1) -> bool\n\top lookup(itemId, includeArchived bool?) -> Item?\n\top fill(&buffer Item[], limit integer) -> void\n\t\tparams:\n\t\t\tlimit ~ the most items to append to buffer\n\t\t\t\tmin 1",
+   "ts": "class Inventory {\n\tpublic reserve(itemId: ItemId, amount: ItemAmount = 1 as ItemAmount): boolean {\n\t\treturn this.tryReserve(itemId, amount)\n\t}\n\n\tpublic lookup(itemId: ItemId, includeArchived?: boolean): Item | undefined {\n\t\treturn this.search(itemId, includeArchived ?? false)\n\t}\n\n\t/** Appends to the caller's array, at most `limit` items. */\n\tpublic fill(buffer: Item[], limit: number): void {\n\t\tbuffer.push(...this.available().slice(0, limit))\n\t}\n}",
+   "go": "// Go has no default or optional parameters; an options struct carries them.\ntype ReserveOptions struct {\n\tAmount ItemAmount // zero means the default of 1\n}\n\nfunc (inv *Inventory) Reserve(itemID ItemID, opts ReserveOptions) bool {\n\tamount := opts.Amount\n\tif amount == 0 {\n\t\tamount = 1\n\t}\n\treturn inv.tryReserve(itemID, amount)\n}\n\nfunc (inv *Inventory) Lookup(itemID ItemID, includeArchived bool) (Item, bool) {\n\treturn inv.search(itemID, includeArchived)\n}\n\n// Fill appends to the caller's slice, at most limit items.\nfunc (inv *Inventory) Fill(buffer *[]Item, limit int) {\n\tavailable := inv.available()\n\tif len(available) > limit {\n\t\tavailable = available[:limit]\n\t}\n\t*buffer = append(*buffer, available...)\n}",
+   "keywords": [
+    "name Type",
+    "name",
+    "param",
+    "name Type = default"
+   ],
+   "slug": "16-parameters",
+   "teaser": "Parameters come with questions a signature often leaves open:"
+  },
+  {
+   "n": 17,
+   "title": "Overloading",
+   "group": 3,
+   "lede": [
+    {
+     "t": "Overloading gives one name several signatures.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "op",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "fn",
+       "c": "ic"
+      },
+      {
+       "t": " and ",
+       "c": ""
+      },
+      {
+       "t": "hlpr",
+       "c": "ic"
+      },
+      {
+       "t": " may be overloaded; the overloaded headers must stand directly one after another, and each is its own contract (§11.3). The grouping is what tells an overload from an accidental duplicate. The classic use is the arity-distinguished getter and setter of fluent APIs.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class Command\n\tstate commandName string\n\n\top name() -> string\n\top name(value string) -> self",
+   "ts": "class Command {\n\tprivate commandName = ''\n\n\tpublic name(): string\n\tpublic name(value: string): this\n\tpublic name(value?: string): string | this {\n\t\tif (value === undefined) {\n\t\t\treturn this.commandName\n\t\t}\n\t\tthis.commandName = value\n\t\treturn this\n\t}\n}",
+   "go": "// Go has no overloading; the two contracts get two names.\ntype Command struct {\n\tcommandName string\n}\n\nfunc (c *Command) Name() string { return c.commandName }\n\nfunc (c *Command) SetName(value string) *Command {\n\tc.commandName = value\n\treturn c\n}",
+   "keywords": [
+    "op",
+    "fn",
+    "hlpr"
+   ],
+   "slug": "17-overloading",
+   "teaser": "Overloading gives one name several signatures."
+  },
+  {
+   "n": 18,
+   "title": "Result ownership",
+   "group": 3,
+   "lede": [
+    {
+     "t": "When a method returns a collection, the caller needs to know whether it got its own copy or a window into the object's internals. Most signatures do not say.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "The default is a ",
+       "c": ""
+      },
+      {
+       "t": "fresh copy the caller owns",
+       "c": "b"
+      },
+      {
+       "t": ". The word ",
+       "c": ""
+      },
+      {
+       "t": "view",
+       "c": "ic"
+      },
+      {
+       "t": " before the return type marks a ",
+       "c": ""
+      },
+      {
+       "t": "live view",
+       "c": "b"
+      },
+      {
+       "t": " of the component's state: it must not be mutated, and it reflects later changes (§11.4). Both directions are hard requirements on the implementor (§20).",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class ShoppingCart\n\tstate contents Item[]\n\n\top items() -> Item[]\n\top liveItems() -> view Item[]",
+   "ts": "class ShoppingCart {\n\tprivate contents: Item[] = []\n\n\tpublic items(): Item[] {\n\t\treturn this.contents.map((item) => ({ ...item })) // a snapshot\n\t}\n\n\tpublic liveItems(): ReadonlyArray<Readonly<Item>> {\n\t\treturn this.contents // live, and read-only at the type level\n\t}\n}",
+   "go": "func (c *ShoppingCart) Items() []Item {\n\treturn slices.Clone(c.contents) // a snapshot the caller owns\n}\n\n// LiveItems iterates over the cart's current contents without copying.\n// Go has no read-only slice, so the live view is exposed as an iterator.\nfunc (c *ShoppingCart) LiveItems() iter.Seq[Item] {\n\treturn func(yield func(Item) bool) {\n\t\tfor _, item := range c.contents {\n\t\t\tif !yield(item) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t}\n}",
+   "keywords": [
+    "view"
+   ],
+   "slug": "18-result-ownership",
+   "teaser": "When a method returns a collection, the caller needs to know whether it got its own copy or a window into the object's internals."
+  },
+  {
+   "n": 19,
+   "title": "Fluent interfaces",
+   "group": 3,
+   "lede": [
+    {
+     "t": "A fluent interface chains calls on the same object: ",
+     "c": ""
+    },
+    {
+     "t": "builder.option(a).option(b).build()",
+     "c": "ic"
+    },
+    {
+     "t": ".",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Lowercase ",
+       "c": ""
+      },
+      {
+       "t": "-> self",
+       "c": "ic"
+      },
+      {
+       "t": " as the return type declares that the operation returns ",
+       "c": ""
+      },
+      {
+       "t": "the very object it was invoked on",
+       "c": "b"
+      },
+      {
+       "t": " (§5.9). It is a contract statement, not a type: it stands only as the whole return type, and returning a copy does not conform. Capitalized ",
+       "c": ""
+      },
+      {
+       "t": "Self",
+       "c": "ic"
+      },
+      {
+       "t": " is different: it is the ",
+       "c": ""
+      },
+      {
+       "t": "type",
+       "c": "em"
+      },
+      {
+       "t": " of the component, so ",
+       "c": ""
+      },
+      {
+       "t": "clone() -> Self",
+       "c": "ic"
+      },
+      {
+       "t": " promises a fresh object.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class QueryBuilder\n\tstate conditions string[]\n\n\top where(condition string) -> self\n\top clone() -> Self\n\top build() -> string",
+   "ts": "class QueryBuilder {\n\tprivate conditions: string[] = []\n\n\tpublic where(condition: string): this {\n\t\tthis.conditions.push(condition)\n\t\treturn this\n\t}\n\n\tpublic clone(): QueryBuilder {\n\t\tconst copy = new QueryBuilder()\n\t\tcopy.conditions = [...this.conditions]\n\t\treturn copy\n\t}\n\n\tpublic build(): string {\n\t\treturn this.conditions.join(' AND ')\n\t}\n}",
+   "go": "type QueryBuilder struct {\n\tconditions []string\n}\n\nfunc (b *QueryBuilder) Where(condition string) *QueryBuilder {\n\tb.conditions = append(b.conditions, condition)\n\treturn b // the receiver itself\n}\n\nfunc (b *QueryBuilder) Clone() *QueryBuilder {\n\treturn &QueryBuilder{conditions: slices.Clone(b.conditions)}\n}\n\nfunc (b *QueryBuilder) Build() string {\n\treturn strings.Join(b.conditions, \" AND \")\n}",
+   "keywords": [
+    "-> self",
+    "Self",
+    "clone() -> Self"
+   ],
+   "slug": "19-fluent-interfaces",
+   "teaser": "A fluent interface chains calls on the same object:"
+  },
+  {
+   "n": 20,
+   "title": "Delegation",
+   "group": 3,
+   "lede": [
+    {
+     "t": "A facade often forwards a call unchanged to something it holds. Copying the target's signature and error list by hand invites drift.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "op name delegates Target.operation",
+       "c": "ic"
+      },
+      {
+       "t": " (§11.5). The header is bare: parameters, return type, errors, ",
+       "c": ""
+      },
+      {
+       "t": "deferred",
+       "c": "ic"
+      },
+      {
+       "t": " and ",
+       "c": ""
+      },
+      {
+       "t": "view",
+       "c": "ic"
+      },
+      {
+       "t": " are those of the target, so they have one source. Under the delegate the author may add a ",
+       "c": ""
+      },
+      {
+       "t": "delta",
+       "c": "em"
+      },
+      {
+       "t": ": prose and extra ",
+       "c": ""
+      },
+      {
+       "t": "throws:",
+       "c": "ic"
+      },
+      {
+       "t": " or ",
+       "c": ""
+      },
+      {
+       "t": "on fail",
+       "c": "ic"
+      },
+      {
+       "t": " entries. The local name may differ from the target's.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "error NoIndexForDataset\n\t~ no engine is registered for the dataset\n\nclass SearchManager\n\tpart engine SearchEngine\n\n\top search delegates SearchEngine.search\n\top registerDocument delegates SearchEngine.register\n\t\ton fail NoIndexForDataset\n\t\t~ checks that the dataset has an index before delegating",
+   "ts": "class SearchManager {\n\tprivate readonly engine = new SearchEngine()\n\n\tpublic search(dataset: DatasetId, query: string): SearchHit[] {\n\t\treturn this.engine.search(dataset, query)\n\t}\n\n\tpublic registerDocument(dataset: DatasetId, document: Doc): Result<void, NoIndexForDataset> {\n\t\tif (!this.engine.hasIndex(dataset)) {\n\t\t\treturn { ok: false, error: new NoIndexForDataset() }\n\t\t}\n\t\tthis.engine.register(dataset, document)\n\t\treturn { ok: true, value: undefined }\n\t}\n}",
+   "go": "type SearchManager struct {\n\tengine *SearchEngine\n}\n\nfunc (m *SearchManager) Search(dataset DatasetID, query string) []SearchHit {\n\treturn m.engine.Search(dataset, query)\n}\n\nfunc (m *SearchManager) RegisterDocument(dataset DatasetID, document Doc) error {\n\tif !m.engine.HasIndex(dataset) {\n\t\treturn ErrNoIndexForDataset\n\t}\n\tm.engine.Register(dataset, document)\n\treturn nil\n}",
+   "keywords": [
+    "deferred",
+    "view",
+    "throws:",
+    "on fail"
+   ],
+   "slug": "20-delegation",
+   "teaser": "A facade often forwards a call unchanged to something it holds."
+  },
+  {
+   "n": 21,
+   "title": "Preconditions, guarantees, invariants",
+   "group": 4,
+   "lede": [
+    {
+     "t": "Design by contract splits responsibility: the caller owes the preconditions, the implementation owes the postconditions, and some conditions hold at all times.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "(§12.1, §12.2, §12.8)",
+       "c": ""
+      }
+     ]
+    },
+    {
+     "kind": "list",
+     "items": [
+      [
+       {
+        "t": "requires:",
+        "c": "ic"
+       },
+       {
+        "t": " lists what the ",
+        "c": ""
+       },
+       {
+        "t": "caller",
+        "c": "b"
+       },
+       {
+        "t": " must satisfy.",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "guarantees:",
+        "c": "ic"
+       },
+       {
+        "t": " lists what the ",
+        "c": ""
+       },
+       {
+        "t": "implementation",
+        "c": "b"
+       },
+       {
+        "t": " promises.",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "invariants:",
+        "c": "ic"
+       },
+       {
+        "t": " at component level lists conditions that hold between any two ",
+        "c": ""
+       },
+       {
+        "t": "op",
+        "c": "ic"
+       },
+       {
+        "t": " invocations.",
+        "c": ""
+       }
+      ]
+     ]
+    },
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "A line may carry a label, ",
+       "c": ""
+      },
+      {
+       "t": "#Name",
+       "c": "ic"
+      },
+      {
+       "t": ", and be referenced elsewhere as ",
+       "c": ""
+      },
+      {
+       "t": "SEE.Name",
+       "c": "ic"
+      },
+      {
+       "t": " (§3.5).",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class ShoppingCart\n\tstate contents Item[]\n\n\tinvariants:\n\t\t#NoDuplicates no two items in contents share an id\n\n\top remove(id ItemId) -> void\n\t\trequires:\n\t\t\t#InCart an item with this id is in contents\n\t\tguarantees:\n\t\t\t~ afterwards no item in contents has this id",
+   "ts": "class ShoppingCart {\n\tprivate contents: Item[] = []\n\n\t/**\n\t * Requires: an item with this id is in the cart (the caller's duty).\n\t * Guarantees: afterwards no item in the cart has this id.\n\t */\n\tpublic remove(id: ItemId): void {\n\t\tthis.contents = this.contents.filter((item) => item.id !== id)\n\t}\n}",
+   "go": "// Remove requires that an item with this id is in the cart (the caller's\n// duty). Afterwards no item in the cart has this id.\nfunc (c *ShoppingCart) Remove(id ItemID) {\n\tc.contents = slices.DeleteFunc(c.contents, func(item Item) bool {\n\t\treturn item.ID == id\n\t})\n}",
+   "keywords": [
+    "requires:",
+    "guarantees:",
+    "invariants:",
+    "op"
+   ],
+   "slug": "21-preconditions-guarantees-invariants",
+   "teaser": "Design by contract splits responsibility:"
+  },
+  {
+   "n": 22,
+   "title": "Purity, idempotency, effects",
+   "group": 4,
+   "lede": [
+    {
+     "t": "Whether a function touches the outside world, and whether calling it twice is safe, decides how it can be cached, retried and tested.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "list",
+     "items": [
+      [
+       {
+        "t": "Named guarantees",
+        "c": "b"
+       },
+       {
+        "t": " (§12.2): ",
+        "c": ""
+       },
+       {
+        "t": "purity",
+        "c": "ic"
+       },
+       {
+        "t": ", ",
+        "c": ""
+       },
+       {
+        "t": "semi-purity",
+        "c": "ic"
+       },
+       {
+        "t": " (pure for the business; a log line or a metric may still happen) and ",
+        "c": ""
+       },
+       {
+        "t": "idempotency",
+        "c": "ic"
+       },
+       {
+        "t": ".",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "effects:",
+        "c": "ic"
+       },
+       {
+        "t": " describes how the operation changes its environment (§12.3).",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "The combinations are checked: ",
+        "c": ""
+       },
+       {
+        "t": "effects:",
+        "c": "ic"
+       },
+       {
+        "t": " together with ",
+        "c": ""
+       },
+       {
+        "t": "guarantees purity",
+        "c": "ic"
+       },
+       {
+        "t": " is an error.",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "Every member of a ",
+        "c": ""
+       },
+       {
+        "t": "utility",
+        "c": "ic"
+       },
+       {
+        "t": " is implicitly pure.",
+        "c": ""
+       }
+      ]
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class ShoppingCart\n\tstate contents Item[]\n\n\tfn lineTotal(unitPrice integer, amount ItemAmount) -> integer\n\t\tguarantees purity\n\n\top clear() -> void\n\t\tguarantees idempotency:\n\t\t\t~ clearing an empty cart changes nothing\n\t\teffects:\n\t\t\t~ empties the user's cart",
+   "ts": "class ShoppingCart {\n\tprivate contents: Item[] = []\n\n\t// pure: depends only on its arguments\n\tprivate lineTotal(unitPrice: number, amount: ItemAmount): number {\n\t\treturn unitPrice * amount\n\t}\n\n\t// idempotent: a second call leaves the same state\n\tpublic clear(): void {\n\t\tthis.contents = []\n\t}\n}",
+   "go": "// lineTotal is pure: it depends only on its arguments.\nfunc lineTotal(unitPrice int, amount ItemAmount) int {\n\treturn unitPrice * int(amount)\n}\n\n// Clear is idempotent: a second call leaves the same state.\nfunc (c *ShoppingCart) Clear() {\n\tc.contents = nil\n}",
+   "keywords": [
+    "purity",
+    "semi-purity",
+    "idempotency",
+    "effects:"
+   ],
+   "slug": "22-purity-idempotency-effects",
+   "teaser": "Whether a function touches the outside world, and whether calling it twice is safe, decides how it can be cached, retried and tested."
+  },
+  {
+   "n": 23,
+   "title": "The body: three binding strengths",
+   "group": 4,
+   "lede": [
+    {
+     "t": "How much of the implementation should a specification dictate? Too little and the result surprises you; too much and you have written the code twice.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Three body sections that differ in binding force (§12.4), usable together under one operation:",
+       "c": ""
+      }
+     ]
+    },
+    {
+     "kind": "list",
+     "items": [
+      [
+       {
+        "t": "steps:",
+        "c": "ic"
+       },
+       {
+        "t": " — everything listed must appear in the implementation, in the order given;",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "must:",
+        "c": "ic"
+       },
+       {
+        "t": " — everything listed must appear, in any order;",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "should:",
+        "c": "ic"
+       },
+       {
+        "t": " — a suggestion; the implementor may do it differently.",
+        "c": ""
+       }
+      ]
+     ]
+    },
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "All three share one small vocabulary of formal phrases (§13). The main ones are ",
+       "c": ""
+      },
+      {
+       "t": "call",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "use",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "convert x to Type",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "if",
+       "c": "ic"
+      },
+      {
+       "t": "/",
+       "c": ""
+      },
+      {
+       "t": "else",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "iterate over … as …",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "in parallel",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "throw",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "emit",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "fail with",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "return",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "on X -> …",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "transition to",
+       "c": "ic"
+      },
+      {
+       "t": " and ",
+       "c": ""
+      },
+      {
+       "t": "super(...)",
+       "c": "ic"
+      },
+      {
+       "t": ". A line that matches none of the phrases is prose.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "The ",
+       "c": ""
+      },
+      {
+       "t": "should:",
+       "c": "ic"
+      },
+      {
+       "t": " line is not implemented in either fragment, and both still conform.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "spec": "class Checkout\n\top run(input object) -> Receipt\n\t\tthrows: EmptyCart\n\t\tsteps:\n\t\t\tconvert input to Cart\n\t\t\tif ~ input has no items -> throw EmptyCart\n\t\t\titerate over input.items as item\n\t\t\t\tcall Stock.reserve(item)\n\t\t\treturn ~ the receipt for the payment\n\t\tmust:\n\t\t\t~ every reservation carries the same order number\n\t\tshould:\n\t\t\t~ reuse a price quote younger than one minute",
+   "ts": "class Checkout {\n\tpublic run(input: unknown): Receipt {\n\t\tconst cart = parseCart(input) // convert: cast and validate\n\t\tif (cart.items.length === 0) {\n\t\t\tthrow new EmptyCart()\n\t\t}\n\t\tconst orderNumber = nextOrderNumber() // must: shared by all reservations\n\t\tfor (const item of cart.items) {\n\t\t\tthis.stock.reserve(item, orderNumber)\n\t\t}\n\t\treturn this.pay(cart, orderNumber)\n\t}\n}",
+   "go": "func (c *Checkout) Run(input map[string]any) (Receipt, error) {\n\tcart, err := parseCart(input) // convert: cast and validate\n\tif err != nil {\n\t\treturn Receipt{}, err\n\t}\n\tif len(cart.Items) == 0 {\n\t\treturn Receipt{}, ErrEmptyCart\n\t}\n\torderNumber := nextOrderNumber() // must: shared by all reservations\n\tfor _, item := range cart.Items {\n\t\tc.stock.Reserve(item, orderNumber)\n\t}\n\treturn c.pay(cart, orderNumber), nil\n}",
+   "keywords": [
+    "steps:",
+    "must:",
+    "should:",
+    "call"
+   ],
+   "slug": "23-the-body-three-binding-strengths",
+   "teaser": "How much of the implementation should a specification dictate?"
+  },
+  {
+   "n": 24,
+   "title": "Asynchrony",
+   "group": 5,
+   "lede": [
+    {
+     "t": "An asynchronous operation hands back control before its result exists. Promises, futures, callbacks and goroutines are different machinery for the same idea.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "The word ",
+       "c": ""
+      },
+      {
+       "t": "deferred",
+       "c": "ic"
+      },
+      {
+       "t": " before the return type: \"the result arrives later\" (§14). It names no mechanism. It composes with ",
+       "c": ""
+      },
+      {
+       "t": "on fail",
+       "c": "ic"
+      },
+      {
+       "t": " and ",
+       "c": ""
+      },
+      {
+       "t": "view",
+       "c": "ic"
+      },
+      {
+       "t": ". A propagation rule is checked: a function whose body calls a ",
+       "c": ""
+      },
+      {
+       "t": "deferred",
+       "c": "ic"
+      },
+      {
+       "t": " function must itself be ",
+       "c": ""
+      },
+      {
+       "t": "deferred",
+       "c": "ic"
+      },
+      {
+       "t": " — except an ",
+       "c": ""
+      },
+      {
+       "t": "api",
+       "c": "ic"
+      },
+      {
+       "t": " operation, which cannot be ",
+       "c": ""
+      },
+      {
+       "t": "deferred",
+       "c": "ic"
+      },
+      {
+       "t": " at all.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class DocumentLoader\n\tuses: Storage\n\n\top load(id DocId) -> deferred Document on fail NotFound\n\t\tsteps:\n\t\t\tcall Storage.read(id)\n\t\t\t\ton MissingKey -> fail with NotFound\n\t\t\treturn ~ the document parsed from the bytes read",
+   "ts": "class DocumentLoader {\n\tpublic constructor(private readonly storage: Storage) {}\n\n\tpublic async load(id: DocId): Promise<Result<Document, NotFound>> {\n\t\ttry {\n\t\t\tconst bytes = await this.storage.read(id)\n\t\t\treturn { ok: true, value: parseDocument(bytes) }\n\t\t} catch (error) {\n\t\t\tif (error instanceof MissingKey) {\n\t\t\t\treturn { ok: false, error: new NotFound() }\n\t\t\t}\n\t\t\tthrow error\n\t\t}\n\t}\n}",
+   "go": "// In Go a deferred operation is usually a blocking call that takes a\n// context; the caller decides whether to run it in a goroutine.\nfunc (l *DocumentLoader) Load(ctx context.Context, id DocID) (Document, error) {\n\tbytes, err := l.storage.Read(ctx, id)\n\tif errors.Is(err, ErrMissingKey) {\n\t\treturn Document{}, ErrNotFound\n\t}\n\tif err != nil {\n\t\treturn Document{}, err\n\t}\n\treturn parseDocument(bytes)\n}",
+   "keywords": [
+    "deferred",
+    "on fail",
+    "view",
+    "api"
+   ],
+   "slug": "24-asynchrony",
+   "teaser": "An asynchronous operation hands back control before its result exists."
+  },
+  {
+   "n": 25,
+   "title": "Parallel steps",
+   "group": 5,
+   "lede": [
+    {
+     "t": "Some steps do not depend on each other and need not wait for each other.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "An ",
+       "c": ""
+      },
+      {
+       "t": "in parallel",
+       "c": "ic"
+      },
+      {
+       "t": " block inside a body (§14.1). It says three things: the branches have no order between them, the next step starts only when all of them have finished, and no branch uses a value another branch produces. In ",
+       "c": ""
+      },
+      {
+       "t": "steps:",
+       "c": "ic"
+      },
+      {
+       "t": " and ",
+       "c": ""
+      },
+      {
+       "t": "must:",
+       "c": "ic"
+      },
+      {
+       "t": " this is an obligation — the implementation must not make one branch wait for another. The same word works as a modifier on a loop: ",
+       "c": ""
+      },
+      {
+       "t": "iterate over items as item in parallel",
+       "c": "ic"
+      },
+      {
+       "t": ".",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class Checkout\n\tfn prepare(cart Cart) -> deferred void\n\t\tsteps:\n\t\t\tin parallel\n\t\t\t\tcall PriceService.quote(cart)\n\t\t\t\tcall StockService.reserve(cart)\n\t\t\t\tcall FraudService.score(cart)\n\t\t\tcall Payments.charge(cart)",
+   "ts": "class Checkout {\n\tprivate async prepare(cart: Cart): Promise<void> {\n\t\tawait Promise.all([\n\t\t\tthis.prices.quote(cart),\n\t\t\tthis.stock.reserve(cart),\n\t\t\tthis.fraud.score(cart),\n\t\t])\n\t\tawait this.payments.charge(cart)\n\t}\n}",
+   "go": "func (c *Checkout) prepare(ctx context.Context, cart Cart) error {\n\tgroup, groupCtx := errgroup.WithContext(ctx)\n\tgroup.Go(func() error { return c.prices.Quote(groupCtx, cart) })\n\tgroup.Go(func() error { return c.stock.Reserve(groupCtx, cart) })\n\tgroup.Go(func() error { return c.fraud.Score(groupCtx, cart) })\n\tif err := group.Wait(); err != nil {\n\t\treturn err\n\t}\n\treturn c.payments.Charge(ctx, cart)\n}",
+   "keywords": [
+    "in parallel",
+    "steps:",
+    "must:"
+   ],
+   "slug": "25-parallel-steps",
+   "teaser": "Some steps do not depend on each other and need not wait for each other."
+  },
+  {
+   "n": 26,
+   "title": "Inheritance and overriding",
+   "group": 6,
+   "lede": [
+    {
+     "t": "A child class reuses its parent's implementation and changes parts of it.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "extends",
+       "c": "ic"
+      },
+      {
+       "t": " (§15.1) and a rule for overrides (§15.2): the override header ",
+       "c": ""
+      },
+      {
+       "t": "omits",
+       "c": "b"
+      },
+      {
+       "t": " parameters and the return type, because the signature has one source — the parent — and a copy could drift. ",
+       "c": ""
+      },
+      {
+       "t": "super(...)",
+       "c": "ic"
+      },
+      {
+       "t": " calls the parent's version of the operation being overridden and passes the parameters through; ",
+       "c": ""
+      },
+      {
+       "t": "super.method()",
+       "c": "ic"
+      },
+      {
+       "t": " calls a named parent method, and is legal only for a method this class overrides.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class LimitedCart extends ShoppingCart\n\tuses: none\n\n\top add\n\t\tthrows: TooMuch\n\t\tsteps:\n\t\t\tcall .validateLimitedAmount(item.amount)\n\t\t\tsuper(...)\n\n\tfn validateLimitedAmount(amount ItemAmount) -> void\n\t\tthrows: TooMuch",
+   "ts": "class LimitedCart extends ShoppingCart {\n\tpublic override add(item: Item): void {\n\t\tthis.validateLimitedAmount(item.amount)\n\t\tsuper.add(item)\n\t}\n\n\tprivate validateLimitedAmount(amount: ItemAmount): void {\n\t\tif (amount > 10) {\n\t\t\tthrow new TooMuch()\n\t\t}\n\t}\n}",
+   "go": "// Go has no inheritance; embedding reuses the parent's implementation.\ntype LimitedCart struct {\n\tShoppingCart\n}\n\nfunc (c *LimitedCart) Add(item Item) error {\n\tif err := c.validateLimitedAmount(item.Amount); err != nil {\n\t\treturn err\n\t}\n\treturn c.ShoppingCart.Add(item)\n}\n\nfunc (c *LimitedCart) validateLimitedAmount(amount ItemAmount) error {\n\tif amount > 10 {\n\t\treturn ErrTooMuch\n\t}\n\treturn nil\n}",
+   "keywords": [
+    "extends",
+    "super(...)",
+    "super.method()"
+   ],
+   "slug": "26-inheritance-and-overriding",
+   "teaser": "A child class reuses its parent's implementation and changes parts of it."
+  },
+  {
+   "n": 27,
+   "title": "Interfaces",
+   "group": 6,
+   "lede": [
+    {
+     "t": "An interface fixes what a component looks like from outside and says nothing about the inside.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "interface",
+       "c": "ic"
+      },
+      {
+       "t": " is described like a class but may hold only ",
+       "c": ""
+      },
+      {
+       "t": "op",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "readonly",
+       "c": "ic"
+      },
+      {
+       "t": " and ",
+       "c": ""
+      },
+      {
+       "t": "prop",
+       "c": "ic"
+      },
+      {
+       "t": " members plus ",
+       "c": ""
+      },
+      {
+       "t": "invariants:",
+       "c": "ic"
+      },
+      {
+       "t": " (§15.3). Its operations may carry ",
+       "c": ""
+      },
+      {
+       "t": "should:",
+       "c": "ic"
+      },
+      {
+       "t": " and ",
+       "c": ""
+      },
+      {
+       "t": "must:",
+       "c": "ic"
+      },
+      {
+       "t": " but never ",
+       "c": ""
+      },
+      {
+       "t": "steps:",
+       "c": "ic"
+      },
+      {
+       "t": " — ordering the implementation is already \"how\". A component binds to it with ",
+       "c": ""
+      },
+      {
+       "t": "implements",
+       "c": "ic"
+      },
+      {
+       "t": " (it declares the conformance) or ",
+       "c": ""
+      },
+      {
+       "t": "satisfies",
+       "c": "ic"
+      },
+      {
+       "t": " (it happens to conform).",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "interface ItemContainer\n\top add(item Item) -> void\n\t\tmust:\n\t\t\t~ store the item so that contains(item.id) returns true\n\top contains(id ItemId) -> bool\n\nclass ShoppingCart implements ItemContainer\n\tstate contents Item[]\n\nclass Wishlist satisfies ItemContainer\n\tstate entries Item[]\n\n\top add(item Item) -> void\n\top contains(id ItemId) -> bool",
+   "ts": "interface ItemContainer {\n\tadd(item: Item): void\n\tcontains(id: ItemId): boolean\n}\n\nclass ShoppingCart implements ItemContainer {\n\tprivate contents: Item[] = []\n\n\tpublic add(item: Item): void {\n\t\tthis.contents.push({ ...item })\n\t}\n\n\tpublic contains(id: ItemId): boolean {\n\t\treturn this.contents.some((item) => item.id === id)\n\t}\n}\n\n// Wishlist declares nothing; TypeScript's structural typing accepts it\n// wherever an ItemContainer is expected.",
+   "go": "type ItemContainer interface {\n\tAdd(item Item) error\n\tContains(id ItemID) bool\n}\n\n// implements: the conformance is stated and checked at compile time.\nvar _ ItemContainer = (*ShoppingCart)(nil)\n\n// satisfies: Go interfaces are satisfied implicitly, so a Wishlist with\n// the same two methods is an ItemContainer without saying so.",
+   "keywords": [
+    "interface",
+    "op",
+    "readonly",
+    "prop"
+   ],
+   "slug": "27-interfaces",
+   "teaser": "An interface fixes what a component looks like from outside and says nothing about the inside."
+  },
+  {
+   "n": 28,
+   "title": "Design patterns",
+   "group": 6,
+   "lede": [
+    {
+     "t": "A team that says \"this is a Singleton\" or \"this is a Repository\" tells the next programmer what to expect and how the thing is built. That knowledge usually lives in heads and wikis.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "",
+       "c": ""
+      },
+      {
+       "t": "pattern",
+       "c": "ic"
+      },
+      {
+       "t": " names a design shape, or the one way a project has agreed to realize it; a component adopts it with ",
+       "c": ""
+      },
+      {
+       "t": "follows",
+       "c": "ic"
+      },
+      {
+       "t": " (§8, §15.4). A pattern is documentation for two readers: the author of a following component learns what to build and how, and its user learns what to expect.",
+       "c": ""
+      }
+     ]
+    },
+    {
+     "kind": "list",
+     "items": [
+      [
+       {
+        "t": "Every member of a pattern is a ",
+        "c": ""
+       },
+       {
+        "t": "role",
+        "c": "b"
+       },
+       {
+        "t": ". The follower must declare a member that fulfills the role's intent.",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "The role's shape is illustrative: name, kind, type and signature may all differ in the follower. Nothing is inherited.",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "A member claims a role by having the role's name, or by ending its declaration with ",
+        "c": ""
+       },
+       {
+        "t": "follows <role>",
+        "c": "ic"
+       },
+       {
+        "t": ".",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "Shape is never checked; a role that no member claims is a warning in the linter's strict mode.",
+        "c": ""
+       }
+      ]
+     ]
+    },
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "This is the difference from an interface: an interface fixes exact names and signatures and looks only at the outside, a pattern fixes neither and also looks inside.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "pattern Singleton\n\t~ exactly one instance exists per process; clients cannot create one\n\t~ themselves\n\tstate instance Self?\n\t\t~ holds the one instance once it exists\n\top getInstance() -> Self\n\t\t~ gives access to the one instance\n\nclass Config follows Singleton\n\tstate current Config? follows instance\n\top get() -> view Config follows getInstance",
+   "ts": "class Config {\n\tprivate static current: Config | undefined\n\n\tprivate constructor() {}\n\n\tpublic static get(): Config {\n\t\tConfig.current ??= new Config()\n\t\treturn Config.current\n\t}\n}",
+   "go": "type Config struct{}\n\nvar (\n\tcurrent     *Config\n\tcurrentOnce sync.Once\n)\n\nfunc GetConfig() *Config {\n\tcurrentOnce.Do(func() { current = &Config{} })\n\treturn current\n}",
+   "keywords": [
+    "pattern",
+    "follows",
+    "follows <role>"
+   ],
+   "slug": "28-design-patterns",
+   "teaser": "A team that says \"this is a Singleton\" or \"this is a Repository\" tells the next programmer what to expect and how the thing is built."
+  },
+  {
+   "n": 29,
+   "title": "State machines",
+   "group": 7,
+   "lede": [
+    {
+     "t": "Many components may do different things depending on what happened before: a session that is logged in, an order that is paid.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "A ",
+       "c": ""
+      },
+      {
+       "t": "states:",
+       "c": "ic"
+      },
+      {
+       "t": " section lists transitions in arrow notation; state names may contain spaces (§16). Two formal phrases tie operations to the machine: ",
+       "c": ""
+      },
+      {
+       "t": "state is <name>",
+       "c": "ic"
+      },
+      {
+       "t": " in ",
+       "c": ""
+      },
+      {
+       "t": "requires:",
+       "c": "ic"
+      },
+      {
+       "t": " says when an operation may be invoked, and ",
+       "c": ""
+      },
+      {
+       "t": "transition to <name>",
+       "c": "ic"
+      },
+      {
+       "t": " in a body marks the point where the state changes. The state graph is the union of all three, so a transition written in a body need not be repeated in ",
+       "c": ""
+      },
+      {
+       "t": "states:",
+       "c": "ic"
+      },
+      {
+       "t": ".",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class UserSession\n\tstates:\n\t\tanonymous -> logged in\n\t\tlogged in -> anonymous\n\n\top login(username string, password string) -> bool\n\t\trequires:\n\t\t\tstate is anonymous\n\t\tsteps:\n\t\t\tif ~ credentials valid\n\t\t\t\ttransition to logged in\n\t\t\t\treturn true\n\t\t\treturn false\n\n\top logout() -> void\n\t\trequires:\n\t\t\tstate is logged in\n\t\tsteps:\n\t\t\ttransition to anonymous",
+   "ts": "type SessionState = 'anonymous' | 'logged in'\n\nclass UserSession {\n\tprivate state: SessionState = 'anonymous'\n\n\t/** Requires: the session is anonymous. */\n\tpublic login(username: string, password: string): boolean {\n\t\tif (credentialsValid(username, password)) {\n\t\t\tthis.state = 'logged in'\n\t\t\treturn true\n\t\t}\n\t\treturn false\n\t}\n\n\t/** Requires: the session is logged in. */\n\tpublic logout(): void {\n\t\tthis.state = 'anonymous'\n\t}\n}",
+   "go": "type sessionState int\n\nconst (\n\tstateAnonymous sessionState = iota\n\tstateLoggedIn\n)\n\ntype UserSession struct {\n\tstate sessionState\n}\n\n// Login requires that the session is anonymous.\nfunc (s *UserSession) Login(username, password string) bool {\n\tif credentialsValid(username, password) {\n\t\ts.state = stateLoggedIn\n\t\treturn true\n\t}\n\treturn false\n}\n\n// Logout requires that the session is logged in.\nfunc (s *UserSession) Logout() {\n\ts.state = stateAnonymous\n}",
+   "keywords": [
+    "states:",
+    "state is <name>",
+    "requires:",
+    "transition to <name>"
+   ],
+   "slug": "29-state-machines",
+   "teaser": "Many components may do different things depending on what happened before:"
+  },
+  {
+   "n": 30,
+   "title": "Call protocols",
+   "group": 7,
+   "lede": [
+    {
+     "t": "Some components only work when their operations are called in the right order: open, then use, then close.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "A ",
+       "c": ""
+      },
+      {
+       "t": "protocol:",
+       "c": "ic"
+      },
+      {
+       "t": " section states the order as one sequence expression over operation names (§12.10), with ",
+       "c": ""
+      },
+      {
+       "t": "*",
+       "c": "ic"
+      },
+      {
+       "t": " (zero or more), ",
+       "c": ""
+      },
+      {
+       "t": "+",
+       "c": "ic"
+      },
+      {
+       "t": " (one or more), ",
+       "c": ""
+      },
+      {
+       "t": "?",
+       "c": "ic"
+      },
+      {
+       "t": " (optional), parentheses and ",
+       "c": ""
+      },
+      {
+       "t": "|",
+       "c": "ic"
+      },
+      {
+       "t": ". Callers must follow it and the implementor may rely on it. It is meant for linear lifecycles; branching rules belong in a state machine.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "class DbSession\n\tprotocol: connect (query | execute)* close\n\n\top connect(url string) -> void\n\top query(sql string) -> Row[]\n\top execute(sql string) -> integer\n\top close() -> void",
+   "ts": "const session = new DbSession()\nsession.connect(url)\ntry {\n\tconst rows = session.query('SELECT id FROM orders')\n\tsession.execute('DELETE FROM carts WHERE expired')\n} finally {\n\tsession.close() // required: the protocol does not mark it optional\n}",
+   "go": "session := &DbSession{}\nsession.Connect(url)\ndefer session.Close() // required: the protocol does not mark it optional\n\nrows := session.Query(\"SELECT id FROM orders\")\nfmt.Println(len(rows))\nsession.Execute(\"DELETE FROM carts WHERE expired\")",
+   "keywords": [
+    "protocol:",
+    "*",
+    "+",
+    "?"
+   ],
+   "slug": "30-call-protocols",
+   "teaser": "Some components only work when their operations are called in the right order:"
+  },
+  {
+   "n": 31,
+   "title": "Events and listeners",
+   "group": 7,
+   "lede": [
+    {
+     "t": "Event-driven parts of a system talk through a broker instead of calling each other. Who emits what, on which queue, and who listens is rarely written down in one place.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Three declarations from infrastructure to payload (§7): ",
+       "c": ""
+      },
+      {
+       "t": "bus",
+       "c": "ic"
+      },
+      {
+       "t": " names a broker instance, ",
+       "c": ""
+      },
+      {
+       "t": "channel … over <bus>",
+       "c": "ic"
+      },
+      {
+       "t": " a queue or exchange with its envelope type, ",
+       "c": ""
+      },
+      {
+       "t": "event … via <channel>",
+       "c": "ic"
+      },
+      {
+       "t": " an event with its payload type. An operation emits with ",
+       "c": ""
+      },
+      {
+       "t": "emits:",
+       "c": "ic"
+      },
+      {
+       "t": " or an ",
+       "c": ""
+      },
+      {
+       "t": "emit E(payload)",
+       "c": "ic"
+      },
+      {
+       "t": " step (§12.7). A component subscribes with ",
+       "c": ""
+      },
+      {
+       "t": "listens:",
+       "c": "ic"
+      },
+      {
+       "t": " and handles events with ",
+       "c": ""
+      },
+      {
+       "t": "when",
+       "c": "ic"
+      },
+      {
+       "t": " members, which may carry an ",
+       "c": ""
+      },
+      {
+       "t": "if",
+       "c": "ic"
+      },
+      {
+       "t": " filter or ",
+       "c": ""
+      },
+      {
+       "t": "otherwise",
+       "c": "ic"
+      },
+      {
+       "t": " (§17).",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "bus MainBroker\nchannel orderEvents Envelope over MainBroker\nevent AddedToCart Item via orderEvents\n\nstruct Envelope\n\ttopic string\n\nclass ShoppingCart\n\tstate contents Item[]\n\n\top add(item Item) -> void\n\t\tsteps:\n\t\t\tcontents push\n\t\t\temit AddedToCart(item)\n\nclass StockWatcher\n\tlistens: orderEvents\n\n\twhen AddedToCart(item) if item.amount > 10\n\t\tsteps:\n\t\t\t~ flag the line for a stock check\n\twhen AddedToCart(item) otherwise\n\t\tsteps:\n\t\t\t~ decrease the available stock by item.amount",
+   "ts": "interface Envelope {\n\ttopic: string\n}\n\nclass ShoppingCart {\n\tpublic constructor(private readonly orderEvents: Channel<Envelope>) {}\n\n\tpublic add(item: Item): void {\n\t\tthis.contents.push({ ...item })\n\t\tthis.orderEvents.publish('AddedToCart', item)\n\t}\n}\n\nclass StockWatcher {\n\tpublic constructor(orderEvents: Channel<Envelope>) {\n\t\torderEvents.subscribe('AddedToCart', (item: Item) => {\n\t\t\tif (item.amount > 10) {\n\t\t\t\tthis.flagForStockCheck(item)\n\t\t\t} else {\n\t\t\t\tthis.decreaseStock(item)\n\t\t\t}\n\t\t})\n\t}\n}",
+   "go": "type Envelope struct {\n\tTopic string\n}\n\nfunc (c *ShoppingCart) Add(item Item) {\n\tc.contents = append(c.contents, item)\n\tc.orderEvents.Publish(\"AddedToCart\", item)\n}\n\nfunc NewStockWatcher(orderEvents *Channel) *StockWatcher {\n\twatcher := &StockWatcher{}\n\torderEvents.Subscribe(\"AddedToCart\", func(item Item, _ Envelope) {\n\t\tif item.Amount > 10 {\n\t\t\twatcher.flagForStockCheck(item)\n\t\t} else {\n\t\t\twatcher.decreaseStock(item)\n\t\t}\n\t})\n\treturn watcher\n}",
+   "keywords": [
+    "bus",
+    "channel … over <bus>",
+    "event … via <channel>",
+    "emits:"
+   ],
+   "slug": "31-events-and-listeners",
+   "teaser": "Event-driven parts of a system talk through a broker instead of calling each other."
+  },
+  {
+   "n": 32,
+   "title": "Remote APIs",
+   "group": 8,
+   "lede": [
+    {
+     "t": "A call that crosses a process or network boundary is not an ordinary call: arguments travel as data, exceptions do not travel at all, and the caller never holds the object the operation ran on.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "The ",
+       "c": ""
+      },
+      {
+       "t": "api",
+       "c": "ic"
+      },
+      {
+       "t": " kind, with hard restrictions on its operations (§8.1): serializable parameter and return types only; no ",
+       "c": ""
+      },
+      {
+       "t": "throw",
+       "c": "ic"
+      },
+      {
+       "t": "/",
+       "c": ""
+      },
+      {
+       "t": "throws:",
+       "c": "ic"
+      },
+      {
+       "t": " (every exception from a callee must be caught and, where needed, returned with ",
+       "c": ""
+      },
+      {
+       "t": "on fail",
+       "c": "ic"
+      },
+      {
+       "t": "); no ",
+       "c": ""
+      },
+      {
+       "t": "deferred",
+       "c": "ic"
+      },
+      {
+       "t": ", no ",
+       "c": ""
+      },
+      {
+       "t": "view",
+       "c": "ic"
+      },
+      {
+       "t": ", no ",
+       "c": ""
+      },
+      {
+       "t": "-> self",
+       "c": "ic"
+      },
+      {
+       "t": ", no ",
+       "c": ""
+      },
+      {
+       "t": "&",
+       "c": "ic"
+      },
+      {
+       "t": " parameters. A struct in an ",
+       "c": ""
+      },
+      {
+       "t": "api",
+       "c": "ic"
+      },
+      {
+       "t": " header describes the serialized shape; the wire carries untyped data, so the implementation must still validate what arrives against the declared type.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "error InvalidItem\n\t~ the request body does not describe a valid Item\n\napi CartApi\n\tuses: ShoppingCart\n\n\top addItem(item Item) -> bool on fail InvalidItem | TooMuch | DuplicateItem\n\t\tsteps:\n\t\t\tif ~ the received data does not validate against Item -> fail with InvalidItem\n\t\t\tcall ShoppingCart.add(item)\n\t\t\t\ton * -> fail with *\n\t\t\treturn true",
+   "ts": "app.post('/cart/items', (request, response) => {\n\tlet item: Item\n\ttry {\n\t\titem = parseItem(request.body) // validate against Item\n\t} catch {\n\t\tresponse.status(400).json({ ok: false, error: 'InvalidItem' })\n\t\treturn\n\t}\n\ttry {\n\t\tcart.add(item)\n\t\tresponse.json({ ok: true, value: true })\n\t} catch (error) {\n\t\tif (error instanceof TooMuch || error instanceof DuplicateItem) {\n\t\t\tresponse.status(409).json({ ok: false, error: error.constructor.name })\n\t\t\treturn\n\t\t}\n\t\t// Not part of the contract: an unexpected fault ends as a transport error.\n\t\tresponse.status(500).end()\n\t}\n})",
+   "go": "func (api *CartAPI) AddItem(w http.ResponseWriter, r *http.Request) {\n\tvar raw map[string]any\n\tif err := json.NewDecoder(r.Body).Decode(&raw); err != nil {\n\t\twriteFailure(w, http.StatusBadRequest, \"InvalidItem\")\n\t\treturn\n\t}\n\titem, err := parseItem(raw) // validate against Item\n\tif err != nil {\n\t\twriteFailure(w, http.StatusBadRequest, \"InvalidItem\")\n\t\treturn\n\t}\n\tswitch err := api.cart.Add(item); {\n\tcase errors.Is(err, ErrTooMuch):\n\t\twriteFailure(w, http.StatusConflict, \"TooMuch\")\n\tcase errors.Is(err, ErrDuplicateItem):\n\t\twriteFailure(w, http.StatusConflict, \"DuplicateItem\")\n\tcase err != nil:\n\t\t// Not part of the contract: an unexpected fault ends as a transport error.\n\t\tw.WriteHeader(http.StatusInternalServerError)\n\tdefault:\n\t\twriteSuccess(w, true)\n\t}\n}",
+   "keywords": [
+    "api",
+    "throw",
+    "throws:",
+    "on fail"
+   ],
+   "slug": "32-remote-apis",
+   "teaser": "A call that crosses a process or network boundary is not an ordinary call:"
+  },
+  {
+   "n": 33,
+   "title": "Open decisions",
+   "group": 8,
+   "lede": [
+    {
+     "t": "No specification is complete on the first day. The usual result is that gaps are invisible: nobody can tell a decision that was left open on purpose from one that was forgotten.",
+     "c": ""
+    }
+   ],
+   "offers": [
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Placeholders that mark a deliberately open detail and say ",
+       "c": ""
+      },
+      {
+       "t": "who owns the decision",
+       "c": "b"
+      },
+      {
+       "t": " (§3.6). Tooling never reports them as errors.",
+       "c": ""
+      }
+     ]
+    },
+    {
+     "kind": "table",
+     "head": [
+      [
+       {
+        "t": "Placeholder",
+        "c": ""
+       }
+      ],
+      [
+       {
+        "t": "Meaning",
+        "c": ""
+       }
+      ]
+     ],
+     "rows": [
+      [
+       [
+        {
+         "t": "TBD",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "no decision yet; the ",
+         "c": ""
+        },
+        {
+         "t": "author",
+         "c": "b"
+        },
+        {
+         "t": " will make it",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "IMPL",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "the ",
+         "c": ""
+        },
+        {
+         "t": "implementor",
+         "c": "b"
+        },
+        {
+         "t": " decides and reports the choice back",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "IDC",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "the implementor decides; no report needed",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "IDK",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "the author cannot decide; to be settled together",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "PICK",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "the implementor picks among options that already exist",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "REF.name",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "the detail is specified in a ",
+         "c": ""
+        },
+        {
+         "t": "ref name",
+         "c": "ic"
+        },
+        {
+         "t": " note",
+         "c": ""
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "t": "NT.name",
+         "c": "ic"
+        }
+       ],
+       [
+        {
+         "t": "attaches a ",
+         "c": ""
+        },
+        {
+         "t": "ref name",
+         "c": "ic"
+        },
+        {
+         "t": " note to the element next to it",
+         "c": ""
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "kind": "p",
+     "segs": [
+      {
+       "t": "Every placeholder except ",
+       "c": ""
+      },
+      {
+       "t": "NT",
+       "c": "ic"
+      },
+      {
+       "t": " may stand in place of any element: a type, a parameter, a step, a whole body. The ",
+       "c": ""
+      },
+      {
+       "t": "additions policy",
+       "c": "b"
+      },
+      {
+       "t": " covers the opposite direction — whether the implementor may add elements the spec does not have, per kind: ",
+       "c": ""
+      },
+      {
+       "t": "yes",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "no",
+       "c": "ic"
+      },
+      {
+       "t": " or ",
+       "c": ""
+      },
+      {
+       "t": "ask",
+       "c": "ic"
+      },
+      {
+       "t": " (§20.1). By default helpers and private state may be added freely, and operations may not.",
+       "c": ""
+      }
+     ]
+    }
+   ],
+   "notes": [],
+   "spec": "type SessionToken IMPL\n\t~ opaque to clients; at least 128 bits of entropy\n\nclass SessionStore\n\tadditions:\n\t\tfn ask\n\n\top create(userId string) -> SessionToken\n\top expire(token SessionToken) -> TBD\n\tfn evictExpired() -> void\n\t\tsteps:\n\t\t\tIDC",
+   "ts": "// IMPL: chosen by the implementor and reported back to the author.\ntype SessionToken = string & { readonly __brand: 'SessionToken' }\n\nclass SessionStore {\n\tprivate readonly sessions = new Map<SessionToken, { userId: string; expiresAt: number }>()\n\n\tpublic create(userId: string): SessionToken {\n\t\tconst token = randomBytes(32).toString('hex') as SessionToken\n\t\tthis.sessions.set(token, { userId, expiresAt: Date.now() + SESSION_TTL_MS })\n\t\treturn token\n\t}\n\n\t// expire(): not implemented — its return type is still TBD, the author's call.\n\n\t// IDC: how the expired sessions are found is free, and nobody needs to hear.\n\tprivate evictExpired(): void {\n\t\tfor (const [token, session] of this.sessions) {\n\t\t\tif (session.expiresAt <= Date.now()) {\n\t\t\t\tthis.sessions.delete(token)\n\t\t\t}\n\t\t}\n\t}\n}",
+   "go": "// IMPL: chosen by the implementor and reported back to the author.\ntype SessionToken string\n\ntype session struct {\n\tuserID    string\n\texpiresAt time.Time\n}\n\ntype SessionStore struct {\n\tsessions map[SessionToken]session\n}\n\nfunc (s *SessionStore) Create(userID string) SessionToken {\n\traw := make([]byte, 32)\n\trand.Read(raw) // crypto/rand: never returns an error since Go 1.24\n\ttoken := SessionToken(hex.EncodeToString(raw))\n\ts.sessions[token] = session{userID: userID, expiresAt: time.Now().Add(sessionTTL)}\n\treturn token\n}\n\n// Expire: not implemented — its return type is still TBD, the author's call.\n\n// IDC: how the expired sessions are found is free, and nobody needs to hear.\nfunc (s *SessionStore) evictExpired() {\n\tnow := time.Now()\n\tmaps.DeleteFunc(s.sessions, func(_ SessionToken, entry session) bool {\n\t\treturn !entry.expiresAt.After(now)\n\t})\n}",
+   "keywords": [
+    "NT",
+    "yes",
+    "no",
+    "ask"
+   ],
+   "slug": "33-open-decisions",
+   "teaser": "No specification is complete on the first day."
+  }
+ ],
+ "oneMinute": [
+  {
+   "kind": "code",
+   "lang": "hhhop",
+   "text": "class ShoppingCart\n\t~ Holds the items a user intends to buy and enforces the cart limits.\n\tstate contents Item[]\n\n\top add(item Item) -> bool\n\t\trequires:\n\t\t\titem.id exists in catalog\n\t\tsteps:\n\t\t\tif increased amount > MAX_AMOUNT -> throw TooMuch\n\t\t\tcontents push\n\t\teffects:\n\t\t\t~ alters the user's cart contents"
+  },
+  {
+   "kind": "list",
+   "items": [
+    [
+     {
+      "t": "Indentation is structure.",
+      "c": "b"
+     },
+     {
+      "t": " A declaration owns the more-indented lines below it (§3.1).",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "~",
+      "c": "ic"
+     },
+     {
+      "t": " starts prose.",
+      "c": "b"
+     },
+     {
+      "t": " Prose is real contract text, not a comment; the tilde may be dropped when the line cannot be mistaken for syntax (§3.3).",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "//",
+      "c": "ic"
+     },
+     {
+      "t": " starts a comment",
+      "c": "b"
+     },
+     {
+      "t": ", which carries no contract content (§3.2).",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "Case tells types from names.",
+      "c": "b"
+     },
+     {
+      "t": " Declared type names are capitalized, parameter and property names are lowercase, constants are SCREAMING_CASE; borrowed types such as ",
+      "c": ""
+     },
+     {
+      "t": "bool",
+      "c": "ic"
+     },
+     {
+      "t": " or ",
+      "c": ""
+     },
+     {
+      "t": "string",
+      "c": "ic"
+     },
+     {
+      "t": " keep their lowercase spelling (§5).",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "Words ending in a colon are sections",
+      "c": "b"
+     },
+     {
+      "t": " (",
+      "c": ""
+     },
+     {
+      "t": "requires:",
+      "c": "ic"
+     },
+     {
+      "t": ", ",
+      "c": ""
+     },
+     {
+      "t": "steps:",
+      "c": "ic"
+     },
+     {
+      "t": ", ",
+      "c": ""
+     },
+     {
+      "t": "effects:",
+      "c": "ic"
+     },
+     {
+      "t": "); most of them hang under an operation or a component (§12).",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "All ",
+      "c": "b"
+     },
+     {
+      "t": ".hhhop",
+      "c": "ic"
+     },
+     {
+      "t": " files in a directory tree form one specification.",
+      "c": "b"
+     },
+     {
+      "t": " There are no imports, and declaration order does not matter (§2).",
+      "c": ""
+     }
+    ]
+   ]
+  },
+  {
+   "kind": "p",
+   "segs": [
+    {
+     "t": "The fragments in this document are trimmed to the feature they show. Most of them leave out ",
+     "c": ""
+    },
+    {
+     "t": "effects:",
+     "c": "ic"
+    },
+    {
+     "t": " and ",
+     "c": ""
+    },
+    {
+     "t": "uses:",
+     "c": "ic"
+    },
+    {
+     "t": ", which a linter would ask for (§12.3, §8.2), and they refer to types and errors declared elsewhere.",
+     "c": ""
+    }
+   ]
+  }
+ ],
+ "alsoInTheLanguage": [
+  {
+   "kind": "p",
+   "segs": [
+    {
+     "t": "Constructs without a direct counterpart in code, in one line each:",
+     "c": ""
+    }
+   ]
+  },
+  {
+   "kind": "table",
+   "head": [
+    [
+     {
+      "t": "Construct",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "What it is for",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "Spec",
+      "c": ""
+     }
+    ]
+   ],
+   "rows": [
+    [
+     [
+      {
+       "t": "~ prose",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "free text that is part of the contract",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§3.3",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "fence block",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "a fragment in the reference language, or any tagged language",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§3.4",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "#Label",
+       "c": "ic"
+      },
+      {
+       "t": " / ",
+       "c": ""
+      },
+      {
+       "t": "SEE.Label",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "name a line and refer to it elsewhere",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§3.5",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "ref name",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "a note holding long prose or code that a ",
+       "c": ""
+      },
+      {
+       "t": "REF.",
+       "c": "ic"
+      },
+      {
+       "t": "/",
+       "c": ""
+      },
+      {
+       "t": "NT.",
+       "c": "ic"
+      },
+      {
+       "t": " marker points to",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§5.7",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "term word",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "a domain term defined once, for the corpus or for one component",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§5.11",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "reference lang",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "selects the type vocabulary; TypeScript by default",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§4",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "common types",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "bool",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "integer",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "float",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "string",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "void",
+       "c": "ic"
+      },
+      {
+       "t": ", ",
+       "c": ""
+      },
+      {
+       "t": "T[]",
+       "c": "ic"
+      },
+      {
+       "t": " and function types ",
+       "c": ""
+      },
+      {
+       "t": "fn(T) -> U",
+       "c": "ic"
+      },
+      {
+       "t": " are always available",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§4",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "Dict<K, V>",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "a map whose keys compare structurally",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§4",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "emits one of:",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "events that exclude each other in one run of an operation",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§12.7",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "delivery: best-effort",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "on a channel: an emission never fails the emitter, and a listener may miss events",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§7",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "example:",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "worked examples; named ",
+       "c": ""
+      },
+      {
+       "t": "scenario",
+       "c": "ic"
+      },
+      {
+       "t": " blocks at component level",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§12.5",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "logs:",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "business logging requirements",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§12.11",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "visibility:",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "public",
+       "c": "ic"
+      },
+      {
+       "t": " or ",
+       "c": ""
+      },
+      {
+       "t": "internal",
+       "c": "ic"
+      },
+      {
+       "t": " (the default) place in the product's surface",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§12.12",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "stage:",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "planned",
+       "c": "ic"
+      },
+      {
+       "t": " (specified, not yet built) or ",
+       "c": ""
+      },
+      {
+       "t": "experimental",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "§12.14",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "deprecated:",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "marks an item as deprecated and names the replacement",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§12.6",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "continued",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "splits one large component across several files",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§8",
+       "c": ""
+      }
+     ]
+    ],
+    [
+     [
+      {
+       "t": "app",
+       "c": "ic"
+      }
+     ],
+     [
+      {
+       "t": "the application as a whole; home of signal and process-lifecycle handlers",
+       "c": ""
+      }
+     ],
+     [
+      {
+       "t": "§8",
+       "c": ""
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "kind": "p",
+   "segs": [
+    {
+     "t": "Deliberately ",
+     "c": ""
+    },
+    {
+     "t": "not",
+     "c": "b"
+    },
+    {
+     "t": " in the language, with the reasons in §23: ",
+     "c": ""
+    },
+    {
+     "t": "static",
+     "c": "ic"
+    },
+    {
+     "t": ", ",
+     "c": ""
+    },
+    {
+     "t": "abstract",
+     "c": "ic"
+    },
+    {
+     "t": ", and a default member declarator.",
+     "c": ""
+    }
+   ]
+  }
+ ],
+ "mustAlwaysHonor": [
+  {
+   "kind": "p",
+   "segs": [
+    {
+     "t": "Most of hhhop leaves mechanics to the implementor. A short list does not (§20):",
+     "c": ""
+    }
+   ]
+  },
+  {
+   "kind": "list",
+   "items": [
+    [
+     {
+      "t": "a parameter without ",
+      "c": ""
+     },
+     {
+      "t": "&",
+      "c": "ic"
+     },
+     {
+      "t": " is never mutated; one with ",
+      "c": ""
+     },
+     {
+      "t": "&",
+      "c": "ic"
+     },
+     {
+      "t": " is operated on directly, never on a copy;",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "an operation without ",
+      "c": ""
+     },
+     {
+      "t": "view",
+      "c": "ic"
+     },
+     {
+      "t": " returns a fresh copy the caller owns; one with ",
+      "c": ""
+     },
+     {
+      "t": "view",
+      "c": "ic"
+     },
+     {
+      "t": " returns a reference to live state;",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "an operation declared ",
+      "c": ""
+     },
+     {
+      "t": "-> self",
+      "c": "ic"
+     },
+     {
+      "t": " returns the receiver itself;",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "an ",
+      "c": ""
+     },
+     {
+      "t": "op",
+      "c": "ic"
+     },
+     {
+      "t": " declares every exception it lets escape and every error it can return;",
+      "c": ""
+     }
+    ],
+    [
+     {
+      "t": "branches of an ",
+      "c": ""
+     },
+     {
+      "t": "in parallel",
+      "c": "ic"
+     },
+     {
+      "t": " block do not wait for each other.",
+      "c": ""
+     }
+    ]
+   ]
+  }
+ ]
+}

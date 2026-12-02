@@ -41,6 +41,9 @@ między pochodną a specyfikacją jest zawsze błędem pochodnej.
     dla Neovim.
   - `viewer/` — przeglądarka korpusów w przeglądarce WWW: kolumny Millera, graf
     zależności i przepływ po szynach zdarzeń, z odświeżaniem po zmianie plików.
+  - `site/` — generator statycznej strony WWW języka: z `ONBOARDING.md` buduje
+    stronę główną, indeks cech i po jednej stronie na cechę
+    (`npm run build`, wynik w `site/dist/site/`).
   - `tree-sitter-hhhop/` — gramatyka tree-sitter do kolorowania składni.
 - `spec-todo.md`, `tooling-todo.md` — notatniki: kandydaci na zmiany
   w specyfikacji i w narzędziach. Nie są źródłem prawdy.

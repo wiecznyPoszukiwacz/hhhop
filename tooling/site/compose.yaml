@@ -1,0 +1,27 @@
+name: hhhop-site
+
+services:
+  # The service name doubles as the DNS name on the shared network, so it must be
+  # unique there. Caddy reaches the site at hhhop-site:8080.
+  hhhop-site:
+    build:
+      # The repository root: the generator reads ONBOARDING.md from there.
+      context: ../..
+      dockerfile: tooling/site/Dockerfile
+    image: hhhop-site:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      # nginx keeps its pid file and temp files here.
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - edge
+
+networks:
+  # Created and owned by the reverse proxy stack.
+  edge:
+    external: true
