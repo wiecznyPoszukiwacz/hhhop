@@ -293,6 +293,33 @@ test('the Content-Security-Policy of the deployment allows the one inline script
 	assert.equal(inline, liveBuild.result.pages.length - 2);
 });
 
+test('the access log directory is the same in the server configuration, the image and the volume', () => {
+	const directory = '/var/log/nginx/site';
+	assert.ok(
+		readFileSync(join(PACKAGE_ROOT, 'nginx', 'default.conf'), 'utf8').includes(`access_log ${directory}/access-$log_month.log combined;`),
+		`nginx/default.conf must write the access log to ${directory}`,
+	);
+	assert.ok(
+		readFileSync(join(PACKAGE_ROOT, 'Dockerfile'), 'utf8').includes(`install -d -o nginx -g nginx ${directory}\n`),
+		`Dockerfile must create ${directory} for the nginx user`,
+	);
+	assert.ok(
+		readFileSync(join(PACKAGE_ROOT, 'compose.yaml'), 'utf8').includes(`- logs:${directory}\n`),
+		`compose.yaml must mount the logs volume at ${directory}`,
+	);
+});
+
+test('the statistics script reads the volume the deployment creates', () => {
+	const compose = readFileSync(join(PACKAGE_ROOT, 'compose.yaml'), 'utf8');
+	const project = /^name: (\S+)$/m.exec(compose)?.[1];
+	const volume = /^volumes:\n  (\S+):$/m.exec(compose)?.[1];
+	assert.ok(project && volume, 'compose.yaml must name the project and declare one volume');
+	assert.ok(
+		readFileSync(join(PACKAGE_ROOT, 'stats.sh'), 'utf8').includes(`\nVOLUME=${project}_${volume}\n`),
+		`stats.sh must read the volume ${project}_${volume}`,
+	);
+});
+
 test('the browser script is a classic script', () => {
 	const script = readBuilt('site.js');
 	assert.ok(!/^\s*(?:import|export)\b/m.test(script));

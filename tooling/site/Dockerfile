@@ -15,6 +15,11 @@ RUN npm test && npm run build
 FROM nginxinc/nginx-unprivileged:stable-alpine
 # deploy.sh uses this label to find and remove superseded images of this site.
 LABEL org.opencontainers.image.title="hhhop-site"
+# The access logs go to a volume mounted here (compose.yaml). A new volume takes
+# over the ownership of this directory, so it must belong to the nginx user.
+USER root
+RUN install -d -o nginx -g nginx /var/log/nginx/site
+USER nginx
 COPY tooling/site/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/tooling/site/dist/site /srv/site
 EXPOSE 8080

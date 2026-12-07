@@ -1,5 +1,25 @@
 # Changelog — @hhhop/site
 
+## 0.3.0 — 2026-12-07
+
+Visit statistics: access logs that outlast a deploy and a script that
+turns them into a report.
+
+- `nginx/default.conf` writes an access log in the combined format to
+  `/var/log/nginx/site/access-YYYY-MM.log`, one file per month, next to
+  the copy on the container's standard output.
+- `compose.yaml` mounts the named volume `logs` there and the
+  `Dockerfile` creates the directory for the nginx user. Until now the
+  only access log was the container's own, which every deploy discarded
+  together with the container.
+- `stats.sh` prints the statistics as one self-contained HTML page:
+  `./stats.sh > report.html`. It runs GoAccess 1.9.4 in a throwaway
+  container without network access, over a read-only mount of the
+  volume; known crawlers are left out and visitor addresses are
+  anonymized in the report.
+- The pages are unchanged: no script, no cookie and no third-party
+  request is added.
+
 ## 0.2.1 — 2026-12-02
 
 The license is decided: MIT.
