@@ -1,5 +1,20 @@
 # Changelog — @hhhop/site
 
+## 0.4.0 — 2026-12-07
+
+The statistics count visits from browsers, not every request.
+
+- `stats.sh` reports only the visitors that also fetched the
+  stylesheet, an address together with a user agent being one visitor.
+  Most requests to the public site came from scanners that pose as
+  browsers and ask for pages and for files that do not exist; GoAccess
+  cannot tell those from people. The selection is `stats-filter.awk`,
+  run in the report's container and covered by a test.
+- `./stats.sh --all` reports every request as before, now with the
+  crawlers GoAccess knows included, under its own report title.
+- A volume without access logs ends the script with a message instead
+  of an empty report.
+
 ## 0.3.0 — 2026-12-07
 
 Visit statistics: access logs that outlast a deploy and a script that

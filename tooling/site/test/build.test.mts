@@ -4,6 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,7 @@ import { after, test } from 'node:test';
 
 import { buildSite, renderSite, toClassicScript } from '../src/build.mjs';
 import { LANDING } from '../src/content.mjs';
-import { LANGUAGE_BOOT } from '../src/layout.mjs';
+import { LANGUAGE_BOOT, STYLESHEET_PATH } from '../src/layout.mjs';
 import { renderFeature } from '../src/pages/feature.mjs';
 import { renderFeaturesIndex } from '../src/pages/features-index.mjs';
 import { renderLanding } from '../src/pages/landing.mjs';
@@ -317,6 +318,34 @@ test('the statistics script reads the volume the deployment creates', () => {
 	assert.ok(
 		readFileSync(join(PACKAGE_ROOT, 'stats.sh'), 'utf8').includes(`\nVOLUME=${project}_${volume}\n`),
 		`stats.sh must read the volume ${project}_${volume}`,
+	);
+});
+
+test('the statistics filter keeps the visitors that fetched the stylesheet, and nobody else', () => {
+	const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';
+	const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+	const lines = [
+		// A browser: a page, the stylesheet, another page.
+		`203.0.113.7 - - [06/Dec/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 100 "-" "${firefox}"`,
+		`203.0.113.7 - - [06/Dec/2026:10:00:01 +0000] "GET /${STYLESHEET_PATH} HTTP/1.1" 200 100 "https://hhhop.dev/" "${firefox}"`,
+		`203.0.113.7 - - [06/Dec/2026:10:00:05 +0000] "GET /features/index.html HTTP/1.1" 200 100 "https://hhhop.dev/" "${firefox}"`,
+		// A scanner posing as a browser: no stylesheet, and a look-alike path does not count.
+		`198.51.100.9 - - [06/Dec/2026:11:00:00 +0000] "GET / HTTP/1.1" 200 100 "www.google.com" "${chrome}"`,
+		`198.51.100.9 - - [06/Dec/2026:11:00:01 +0000] "GET /.env HTTP/1.1" 404 100 "-" "${chrome}"`,
+		`198.51.100.9 - - [06/Dec/2026:11:00:02 +0000] "GET /wp-admin/${STYLESHEET_PATH} HTTP/1.1" 404 100 "-" "${chrome}"`,
+		// The browser's address with another user agent is another visitor.
+		`203.0.113.7 - - [07/Dec/2026:09:00:01 +0000] "GET /wp-login.php HTTP/1.1" 404 100 "-" "${chrome}"`,
+		// A browser that only revalidated the stylesheet, asked for with a query string.
+		`198.51.100.30 - - [07/Dec/2026:09:30:00 +0000] "GET /index.html HTTP/1.1" 200 100 "-" "${firefox}"`,
+		`198.51.100.30 - - [07/Dec/2026:09:30:01 +0000] "GET /${STYLESHEET_PATH}?v=2 HTTP/1.1" 304 0 "-" "${firefox}"`,
+	];
+	const log = join(temporaryDirectory(), 'access.log');
+	writeFileSync(log, `${lines.join('\n')}\n`);
+	const filter = spawnSync('awk', ['-f', join(PACKAGE_ROOT, 'stats-filter.awk'), 'pass=1', log, 'pass=2', log], { encoding: 'utf8' });
+	assert.equal(filter.status, 0, filter.stderr);
+	assert.deepEqual(
+		filter.stdout.trimEnd().split('\n'),
+		lines.filter((_, index) => [0, 1, 2, 7, 8].includes(index)),
 	);
 });
 
