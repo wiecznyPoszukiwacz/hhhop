@@ -1,5 +1,25 @@
 # Changelog — @hhhop/site
 
+## 0.8.0 — 2026-12-13
+
+A third implementation language: Python.
+
+- A feature of `ONBOARDING.md` may carry one `py` code fence next to
+  its `hhhop`, `ts` and `go` fences. The feature page shows it as a
+  third implementation panel and the language switch gets a Python
+  button. A feature without a `py` fence builds as before, with two
+  panels; a test requires the fence in every feature of the
+  repository's own `ONBOARDING.md`.
+- The highlighter knows Python: `#` comments, strings, a keyword list
+  and docstrings, which count as comments also when they span several
+  lines. A `#` comment that opens with a placeholder word is marked
+  like its `//` counterpart.
+- The stored language choice may be `py`. The inline script that
+  applies it before first paint changed, and with it the hash in the
+  Content-Security-Policy of `nginx/default.conf`.
+- The copy of the landing page and the features index names Python
+  next to TypeScript and Go.
+
 ## 0.7.1 — 2026-12-13
 
 - The link `Specification`, in the header and in the closing band,

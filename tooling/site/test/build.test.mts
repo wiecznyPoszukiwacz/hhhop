@@ -172,16 +172,18 @@ test('every page meets the HTML quality bar', () => {
 	}
 });
 
-test('a feature page carries both implementations and a switch that is off without scripting', () => {
+test('a feature page carries every implementation and a switch that is off without scripting', () => {
 	const model = parseOnboarding(liveOnboarding());
 	const html = readBuilt(`features/${model.features[0]!.slug}/index.html`);
 	assert.equal(html.match(/<figure class="panel panel-spec"/g)?.length, 1);
 	assert.match(html, /<figure class="panel panel-impl impl" data-lang="ts">/);
 	assert.match(html, /<figure class="panel panel-impl impl" data-lang="go">/);
+	assert.match(html, /<figure class="panel panel-impl impl" data-lang="py">/);
 	assert.match(html, /one possible implementation<span class="lang-name"> · TypeScript<\/span>/);
 	assert.match(html, /one possible implementation<span class="lang-name"> · Go<\/span>/);
-	assert.equal(html.match(/role="group" aria-label="Language"/g)?.length, 2);
-	assert.match(html, /data-lang="ts" aria-pressed="true">TypeScript<\/button><button type="button" class="lang" data-lang="go" aria-pressed="false">Go</);
+	assert.match(html, /one possible implementation<span class="lang-name"> · Python<\/span>/);
+	assert.equal(html.match(/role="group" aria-label="Language"/g)?.length, 3);
+	assert.match(html, /data-lang="ts" aria-pressed="true">TypeScript<\/button><button type="button" class="lang" data-lang="go" aria-pressed="false">Go<\/button><button type="button" class="lang" data-lang="py" aria-pressed="false">Python</);
 	assert.match(html, /hhhop\.lang/);
 	assert.match(html, /<script defer src="\.\.\/\.\.\/site\.js"><\/script>/);
 

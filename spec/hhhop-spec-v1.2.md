@@ -2846,6 +2846,94 @@ TypeScript, `datetime` and `timedelta` in Python, `time.Time` and
 `time.Duration` in Go, `SystemTime` and `Duration` in Rust. On the wire:
 an ISO 8601 string with an offset, and a whole number of milliseconds.
 
+### 21.2 Profile: Python
+
+A mapping for Python 3.12 or later, checked with a static type checker.
+It narrows the default profile (§21.1); where the two differ, a project
+that adopts this profile follows this one.
+
+**Names.** hhhop names are camelCase; Python members, parameters, functions
+and modules are `snake_case` (`wrapAsGift` → `wrap_as_gift`). Type names
+keep their capitalization, constants keep SCREAMING_CASE, enumeration
+members become `UPPER_CASE`. A name that would shadow a builtin gets a
+name of its own: a parameter `id` becomes `item_id`, an error
+`ConnectionError` becomes `StoreConnectionError`.
+
+**Common types (§4).** A spec is written in hhhop's type vocabulary
+whatever the target; these are the Python spellings.
+
+| hhhop | Python |
+|---|---|
+| `void` | `None` — as a return type `-> None`, as the success side of a result `Result[None, E]` |
+| `never` (§11.1) | `typing.Never` |
+| `bool` | `bool` |
+| `integer` | `int` |
+| `float` | `float` |
+| `string` | `str` |
+| `bytes` | `bytes` |
+| `instant` | a timezone-aware `datetime.datetime` |
+| `duration` | `datetime.timedelta` |
+| `T[]`, `Array<T>` | `list[T]`; `collections.abc.Sequence[T]` for a `view` (below) |
+| `Dict<K, V>` | `dict[K, V]`, with a hashable key: a `tuple`, or a `frozen` dataclass |
+| `fn(A, B) -> R` | `collections.abc.Callable[[A, B], R]` |
+| `T?` (§5.8) | `T \| None` |
+
+`void` and absence share one spelling in Python: an operation `-> T?`
+and one `-> void` both may hand back `None`. The spec keeps them apart;
+the annotation shows which is meant — `T | None` against `None`.
+
+| Construct | Suggested mapping |
+|---|---|
+| `type` with constraints (§5.1) | `typing.NewType` plus a `parse_…` function that checks the constraints and raises `ValueError` |
+| union `A \| B` (§5.2) | `type X = A \| B` |
+| `enum` (§5.3) | `enum.StrEnum` or `enum.IntEnum` |
+| `struct` (§5.4) | `@dataclass`; `kw_only=True` keeps the declared field order when an optional field precedes a required one; field constraints are checked in `__post_init__` |
+| an optional parameter or field (§5.8) | defaults to `None` |
+| `const` (§5.5) | a module-level name annotated `Final`; a compound value is immutable — a `tuple`, a `frozenset`, a `frozen` dataclass |
+| type parameters (§5.10) | the bracket syntax: `class Page[T]`, `def map_page[T, U](…)` |
+| `error` (§6.1) | a subclass of `Exception`; payload fields are attributes set in `__init__` |
+| `throws:` (§6.2) | `raise`; the docstring names what may escape (`Raises TooMuch.`) |
+| `on fail` (§6.3) | two frozen dataclasses, `Ok[T]` and `Err[E]`, and `type Result[T, E] = Ok[T] \| Err[E]` |
+| `class`, `service` (§8) | a class; a `service` is instantiated once, where the application is wired |
+| `utility` (§8) | a module of functions, with no class |
+| `external` (§8) | an `import` |
+| `state` (§9) | an attribute with a leading underscore, set in `__init__` |
+| `readonly` (§9) | a `@property` without a setter |
+| `prop` (§9) | a plain attribute; a `@property` with a setter once it has a `get()` or `set(value)` section |
+| `tool` / `part` … `supplied` (§9) | a parameter of `__init__` |
+| `tool` / `part` … `managed` (§9) | created in `__init__`, released in `close()` |
+| `init` (§10) | `__init__`; a `classmethod` factory where bringing the instance up is `deferred` |
+| `deinit` (§10) | `close()` together with `__enter__`/`__exit__`, so that callers can use `with`; `aclose()` and `async with` where it is `deferred`. Never `__del__` |
+| `op` (§11.1) | a method without an underscore |
+| `fn` (§11.1) | a method with a leading underscore |
+| `hlpr` (§11.1) | a module-level function with a leading underscore |
+| a default value (§11.2) | a Python default; never a mutable object |
+| `&` parameter (§11.2) | changed in place (`buffer.extend(…)`), never rebound |
+| overloads (§11.3) | `typing.overload` headers, one per contract, above a single body |
+| a fresh result (§11.4) | a new object: `list(…)`, `dataclasses.replace(…)`, `copy.deepcopy(…)` for nested data |
+| `view` (§11.4) | the live object, annotated with a type that has no mutators: `Sequence[T]`, `Mapping[K, V]`, `Set[T]` from `collections.abc` |
+| `-> self` and `Self` (§5.9) | both are annotated `typing.Self`, which names the class only; `-> self` binds the body to `return self` |
+| `deferred` (§14) | `async def` |
+| `in parallel` (§14.1) | `asyncio.TaskGroup` |
+| `extends` (§15.1) | a subclass; an override carries `typing.override` and calls `super().name(…)` |
+| `interface` (§15.3) | a `typing.Protocol` |
+| `implements` (§15.3) | the class lists the `Protocol` among its bases |
+| `satisfies` (§15.3) | nothing is declared; a `Protocol` is structural |
+| `states:` (§16) | an `enum.Enum` of the states, held in a private attribute |
+
+Three points where Python cannot carry the contract in a declaration, so
+the implementation carries it:
+
+- **Access is a convention.** A leading underscore asks callers to stay
+  out and nothing stops them; the same holds for a constructor that a
+  `pattern` reserves (§15.4).
+- **A `view` is read-only for the type checker only.** At runtime the
+  caller holds the live, mutable object. Where that is too weak, return
+  `types.MappingProxyType` for a mapping or a `tuple` rebuilt on change
+  for a sequence.
+- **`requires:`, `guarantees:` and `invariants:` have no syntax.** They go
+  into the docstring of the operation or the class, in those words.
+
 ## 22. Workflow: author and implementor
 
 A hhhop document passes through two phases:

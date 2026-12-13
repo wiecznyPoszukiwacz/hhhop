@@ -1,6 +1,6 @@
 {
 	"name": "@hhhop/site",
-	"version": "0.7.1",
+	"version": "0.8.0",
 	"description": "Static website of the hhhop language: a generator that parses the repository's ONBOARDING.md and spec/hop-by-hop/ and writes the landing page, the features pages and the Hop by Hop pages as plain HTML, CSS and one small script, with the stage of the demo engine and the explainer beside them.",
 	"type": "module",
 	"main": "dist/src/build.mjs",

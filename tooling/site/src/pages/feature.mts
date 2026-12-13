@@ -2,9 +2,10 @@
  * Feature page: navigation, head, "What hhhop offers", the specification
  * panel above the implementation panels, notes and previous / next.
  *
- * Both implementations are in the HTML. With scripting, the language
- * switch shows one of them; without it, both are visible one after the
- * other and each caption names its language.
+ * Every implementation is in the HTML. With scripting, the language
+ * switch shows one of them; without it, all are visible one after the
+ * other and each caption names its language. A feature without a Python
+ * fragment has no Python panel and no Python button.
  */
 
 import { FEATURE_PAGE, SHARED } from '../content.mjs';
@@ -16,7 +17,7 @@ import type { Feature, ImplementationLanguage, SiteModel } from '../types.mjs';
 /** Path from a feature page to the site root. */
 const ROOT = '../../';
 /** Implementation languages in the order they are shown. */
-const LANGUAGES: readonly ImplementationLanguage[] = ['ts', 'go'];
+const LANGUAGES: readonly ImplementationLanguage[] = ['ts', 'go', 'py'];
 
 /** Returns the link from one feature page to another. */
 function hrefTo(feature: Feature): string {
@@ -48,8 +49,8 @@ function renderNavigation(model: SiteModel, feature: Feature): string {
 }
 
 /** Renders the caption of an implementation panel: the label, the language name and the language switch. */
-function renderImplementationCaption(language: ImplementationLanguage): string {
-	const buttons = LANGUAGES.map((other) => (
+function renderImplementationCaption(language: ImplementationLanguage, languages: readonly ImplementationLanguage[]): string {
+	const buttons = languages.map((other) => (
 		`<button type="button" class="lang" data-lang="${other}" aria-pressed="${other === language}">${escapeText(FEATURE_PAGE.languages[other])}</button>`
 	));
 	return [
@@ -65,10 +66,11 @@ function renderPanels(feature: Feature): string {
 		caption: `<span class="cap-strong">${escapeText(FEATURE_PAGE.panelName)}</span><span class="cap-muted">${escapeText(FEATURE_PAGE.panelKind)}</span>`,
 		lines: highlight(feature.spec, 'hhhop'),
 	});
-	const implementations = LANGUAGES.map((language) => renderPanel({
+	const languages = LANGUAGES.filter((language) => feature[language] !== undefined);
+	const implementations = languages.map((language) => renderPanel({
 		variant: 'impl',
-		caption: renderImplementationCaption(language),
-		lines: highlight(feature[language], language),
+		caption: renderImplementationCaption(language, languages),
+		lines: highlight(feature[language] ?? '', language),
 		language,
 	}));
 	return ['<div class="panels">', specification, ...implementations, '</div>'].join('\n');

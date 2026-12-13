@@ -6,9 +6,11 @@ and has never seen the language.
 > **Status of this document.** This is an introduction, not the definition.
 > The single source of truth is [`spec/hhhop-spec-v1.1.md`](spec/hhhop-spec-v1.1.md);
 > where this text and the spec disagree, the spec is right. Section numbers
-> such as §6.3 point into the spec. The TypeScript and Go fragments show
-> *one possible* implementation of each spec fragment — hhhop deliberately
-> leaves most mechanics to the implementor (§21).
+> such as §6.3 point into the spec. The TypeScript, Go and Python fragments
+> show *one possible* implementation of each spec fragment — hhhop
+> deliberately leaves most mechanics to the implementor (§21). The Python
+> fragments are written for Python 3.12 or later and, like the rest of this
+> document, indent with tabs.
 
 ## What hhhop is
 
@@ -183,6 +185,21 @@ func ParseItemAmount(value int) (ItemAmount, error) {
 }
 ```
 
+```py
+ItemId = NewType('ItemId', str)
+ItemAmount = NewType('ItemAmount', int)
+
+def parse_item_id(value: str) -> ItemId:
+	if not 5 <= len(value) <= 10 or not value.startswith('ITM'):
+		raise ValueError(f'invalid item id: {value!r}')
+	return ItemId(value)
+
+def parse_item_amount(value: int) -> ItemAmount:
+	if not 1 <= value <= 999:
+		raise ValueError(f'invalid item amount: {value}')
+	return ItemAmount(value)
+```
+
 ## 2. Union types
 
 A union says that a value is one of several types. TypeScript has unions
@@ -209,6 +226,10 @@ type StringIdentifier string
 
 func (IntIdentifier) isIdentifier()    {}
 func (StringIdentifier) isIdentifier() {}
+```
+
+```py
+type Identifier = int | str
 ```
 
 ## 3. Enumerations
@@ -261,6 +282,18 @@ const (
 	PermissionWrite  Permission = 2
 	PermissionDelete Permission = 4
 )
+```
+
+```py
+class OrderStatus(StrEnum):
+	PENDING = 'awaiting payment'
+	PAID = 'paid'
+	SHIPPED = 'shipped'
+
+class Permission(IntEnum):
+	READ = 1
+	WRITE = 2
+	DELETE = 4
 ```
 
 ## 4. Structures
@@ -317,6 +350,20 @@ func NewItem(item Item) (Item, error) {
 }
 ```
 
+```py
+@dataclass(kw_only=True)
+class Item:
+	id: ItemId
+	amount: ItemAmount
+	note: str | None = None
+	wrap_as_gift: bool = False
+	discount_percent: int  # 0..100, validated on construction
+
+	def __post_init__(self) -> None:
+		if not 0 <= self.discount_percent <= 100:
+			raise ValueError('discount_percent out of range')
+```
+
 ## 5. Optional values
 
 "There may be no value, and that is not an error" is a third outcome next
@@ -362,6 +409,18 @@ func (c *Catalog) Find(id ItemID) (item Item, ok bool) {
 	}
 	return Item{}, false
 }
+```
+
+```py
+class Catalog:
+	def __init__(self) -> None:
+		self._items: list[Item] = []
+
+	def find(self, item_id: ItemId) -> Item | None:
+		for item in self._items:
+			if item.id == item_id:
+				return replace(item)  # dataclasses.replace: a copy
+		return None
 ```
 
 ## 6. Constants
@@ -415,6 +474,19 @@ type RetryConfig struct {
 var DefaultRetry = RetryConfig{Retries: 3, TimeoutMs: 5000}
 ```
 
+```py
+MAX_AMOUNT: Final = 100
+
+SUPPORTED_CURRENCIES: Final[tuple[str, ...]] = ('EUR', 'PLN', 'USD')
+
+@dataclass(frozen=True)
+class RetryConfig:
+	retries: int
+	timeout_ms: int
+
+DEFAULT_RETRY: Final = RetryConfig(retries=3, timeout_ms=5000)
+```
+
 ## 7. Generic types
 
 Generics let one declaration work for many types.
@@ -459,6 +531,16 @@ func MapPage[T, U any](page Page[T], convertItem func(T) U) Page[U] {
 	}
 	return Page[U]{Items: items, Total: page.Total}
 }
+```
+
+```py
+@dataclass
+class Page[T]:
+	items: list[T]
+	total: int
+
+def map_page[T, U](page: Page[T], convert_item: Callable[[T], U]) -> Page[U]:
+	return Page(items=[convert_item(item) for item in page.items], total=page.total)
 ```
 
 ---
@@ -552,6 +634,29 @@ func (c *ShoppingCart) Add(item Item) error {
 }
 ```
 
+```py
+# A Python signature cannot list what it raises; the docstring names it.
+class TooMuch(Exception):
+	"""Raised when a cart line would exceed the ItemAmount maximum."""
+
+class ParseError(Exception):
+	def __init__(self, line: int, column: int) -> None:
+		super().__init__(f'parse error at {line}:{column}')
+		self.line = line
+		self.column = column
+
+class ShoppingCart:
+	def __init__(self) -> None:
+		self._contents: list[Item] = []
+
+	def add(self, item: Item) -> None:
+		"""Raises TooMuch."""
+		in_cart = next((line.amount for line in self._contents if line.id == item.id), 0)
+		if in_cart + item.amount > MAX_AMOUNT:
+			raise TooMuch
+		self._contents.append(replace(item))
+```
+
 ## 9. Returned errors
 
 Some failures are an expected outcome rather than an emergency: a record
@@ -626,6 +731,35 @@ func (s *CartStore) Save(items []Item) (bool, error) {
 }
 ```
 
+```py
+@dataclass(frozen=True)
+class Ok[T]:
+	value: T
+
+@dataclass(frozen=True)
+class Err[E]:
+	error: E
+
+type Result[T, E] = Ok[T] | Err[E]
+
+class WriteError(Exception): ...
+
+# Python already has a builtin ConnectionError; the catalog's error gets a
+# name of its own instead of shadowing it.
+class StoreConnectionError(Exception): ...
+
+class CartStore:
+	def __init__(self, db: CartDb) -> None:
+		self._db = db
+
+	def save(self, items: list[Item]) -> Result[bool, WriteError]:
+		"""Raises StoreConnectionError; returns WriteError as a failed result."""
+		accepted = self._db.write(items)  # may raise StoreConnectionError
+		if not accepted:
+			return Err(WriteError())
+		return Ok(True)
+```
+
 ## 10. Handling a callee's errors
 
 Calling something that can fail raises the question of what happens to each
@@ -698,6 +832,25 @@ func (c *Checkout) Persist(items []Item) error {
 	}
 	return ErrCheckoutFailed
 }
+```
+
+```py
+class CheckoutFailed(Exception): ...
+
+class Checkout:
+	def __init__(self, store: CartStore) -> None:
+		self._store = store
+
+	def persist(self, items: list[Item]) -> Result[None, CheckoutFailed]:
+		for _attempt in range(2):
+			try:
+				saved = self._store.save(items)
+			except StoreConnectionError:
+				continue  # retry once
+			if isinstance(saved, Err):
+				return Err(CheckoutFailed())
+			return Ok(None)
+		return Err(CheckoutFailed())
 ```
 
 ---
@@ -776,6 +929,18 @@ func FormatMoney(amountMinor int, currency string) string {
 }
 ```
 
+```py
+from vendor_cart_db import CartDb  # external: used, not specified
+
+class PriceService:
+	def quote(self, item: Item) -> int:
+		return unit_price_of(item.id) * item.amount
+
+# utility: no instance, a module-level function
+def format_money(amount_minor: int, currency: str) -> str:
+	return f'{amount_minor / 100:.2f} {currency}'
+```
+
 ## 12. Properties and encapsulation
 
 Encapsulation separates what a component shows from what it keeps to
@@ -831,6 +996,26 @@ func (d *Document) Title() string { return d.title }
 func (d *Document) SetTitle(value string) {
 	d.title = strings.TrimSpace(value)
 }
+```
+
+```py
+class Document:
+	def __init__(self) -> None:
+		self._lines: list[str] = []
+		self._version = 0
+		self._title = ''
+
+	@property
+	def version(self) -> int:
+		return self._version
+
+	@property
+	def title(self) -> str:
+		return self._title
+
+	@title.setter
+	def title(self, value: str) -> None:
+		self._title = value.strip()
 ```
 
 ## 13. Dependencies and injection
@@ -908,6 +1093,20 @@ func (s *OrderService) Place(order Order) {
 }
 ```
 
+```py
+class OrderService:
+	def __init__(self, store: OrderStore, mailer: Mailer) -> None:
+		self._store = store  # supplied
+		self._mailer = mailer  # dependency from uses:
+		self._cache = CacheClient()  # managed: created here, closed in deinit (not shown)
+		self._pricing = PriceCalculator()  # part of this component
+
+	def place(self, order: Order) -> None:
+		self._pricing.total(order)
+		self._store.save(order)
+		self._mailer.send_confirmation(order)
+```
+
 ## 14. Lifecycle
 
 An instance has to be brought into a usable state and, often, released.
@@ -970,6 +1169,24 @@ func (s *Session) Close() error {
 }
 
 // usage: `defer session.Close()`
+```
+
+```py
+class Session:
+	def __init__(self, url: str) -> None:
+		"""Raises StoreConnectionError when the database cannot be reached."""
+		self._db = DbConnection.open(url)
+
+	def close(self) -> None:
+		self._db.close()
+
+	def __enter__(self) -> Self:
+		return self
+
+	def __exit__(self, *exc_info: object) -> None:
+		self.close()
+
+# usage: `with Session(url) as session:`
 ```
 
 ---
@@ -1061,6 +1278,25 @@ func describe(item Item) string {
 }
 ```
 
+```py
+class ShoppingCart:
+	def __init__(self) -> None:
+		self._contents: list[Item] = []
+
+	def add(self, item: Item) -> None:
+		"""Raises DuplicateItem."""
+		self._ensure_not_duplicate(item.id)
+		self._contents.append(replace(item))
+
+	def _ensure_not_duplicate(self, item_id: ItemId) -> None:
+		if any(item.id == item_id for item in self._contents):
+			raise DuplicateItem
+
+# hlpr: a module-private function
+def _describe(item: Item) -> str:
+	return f'{item.id} x{item.amount}'
+```
+
 ## 16. Parameters
 
 Parameters come with questions a signature often leaves open: is this one
@@ -1136,6 +1372,21 @@ func (inv *Inventory) Fill(buffer *[]Item, limit int) {
 }
 ```
 
+```py
+# Python passes references, so `&` needs no syntax: `fill` changes the
+# caller's list in place. A default value is never a mutable object.
+class Inventory:
+	def reserve(self, item_id: ItemId, amount: ItemAmount = ItemAmount(1)) -> bool:
+		return self._try_reserve(item_id, amount)
+
+	def lookup(self, item_id: ItemId, include_archived: bool | None = None) -> Item | None:
+		return self._search(item_id, bool(include_archived))
+
+	def fill(self, buffer: list[Item], limit: int) -> None:
+		"""Appends to the caller's list, at most `limit` items."""
+		buffer.extend(self._available()[:limit])
+```
+
 ## 17. Overloading
 
 Overloading gives one name several signatures.
@@ -1182,6 +1433,24 @@ func (c *Command) SetName(value string) *Command {
 	c.commandName = value
 	return c
 }
+```
+
+```py
+# Python has one body per name; typing.overload states the two contracts
+# for the type checker and the body tells them apart.
+class Command:
+	def __init__(self) -> None:
+		self._command_name = ''
+
+	@overload
+	def name(self) -> str: ...
+	@overload
+	def name(self, value: str) -> Self: ...
+	def name(self, value: str | None = None) -> str | Self:
+		if value is None:
+			return self._command_name
+		self._command_name = value
+		return self
 ```
 
 ## 18. Result ownership
@@ -1233,6 +1502,20 @@ func (c *ShoppingCart) LiveItems() iter.Seq[Item] {
 		}
 	}
 }
+```
+
+```py
+class ShoppingCart:
+	def __init__(self) -> None:
+		self._contents: list[Item] = []
+
+	def items(self) -> list[Item]:
+		return [replace(item) for item in self._contents]  # a snapshot the caller owns
+
+	# Python has no read-only list. Sequence stops a type checker, not the
+	# caller, who still holds the live list.
+	def live_items(self) -> Sequence[Item]:
+		return self._contents
 ```
 
 ## 19. Fluent interfaces
@@ -1296,6 +1579,26 @@ func (b *QueryBuilder) Build() string {
 }
 ```
 
+```py
+# typing.Self only says "an instance of this class", so it annotates both
+# operations; that `where` returns the receiver itself is kept by its body.
+class QueryBuilder:
+	def __init__(self) -> None:
+		self._conditions: list[str] = []
+
+	def where(self, condition: str) -> Self:
+		self._conditions.append(condition)
+		return self  # the receiver itself
+
+	def clone(self) -> Self:
+		copy = type(self)()
+		copy._conditions = list(self._conditions)
+		return copy  # a fresh object
+
+	def build(self) -> str:
+		return ' AND '.join(self._conditions)
+```
+
 ## 20. Delegation
 
 A facade often forwards a call unchanged to something it holds. Copying
@@ -1356,6 +1659,21 @@ func (m *SearchManager) RegisterDocument(dataset DatasetID, document Doc) error 
 }
 ```
 
+```py
+class SearchManager:
+	def __init__(self) -> None:
+		self._engine = SearchEngine()
+
+	def search(self, dataset: DatasetId, query: str) -> list[SearchHit]:
+		return self._engine.search(dataset, query)
+
+	def register_document(self, dataset: DatasetId, document: Doc) -> Result[None, NoIndexForDataset]:
+		if not self._engine.has_index(dataset):
+			return Err(NoIndexForDataset())
+		self._engine.register(dataset, document)
+		return Ok(None)
+```
+
 ---
 
 # Contracts
@@ -1414,6 +1732,20 @@ func (c *ShoppingCart) Remove(id ItemID) {
 }
 ```
 
+```py
+class ShoppingCart:
+	def __init__(self) -> None:
+		self._contents: list[Item] = []
+
+	def remove(self, item_id: ItemId) -> None:
+		"""Removes the item with this id.
+
+		Requires: an item with this id is in the cart (the caller's duty).
+		Guarantees: afterwards no item in the cart has this id.
+		"""
+		self._contents = [item for item in self._contents if item.id != item_id]
+```
+
 ## 22. Purity, idempotency, effects
 
 Whether a function touches the outside world, and whether calling it twice
@@ -1469,6 +1801,21 @@ func lineTotal(unitPrice int, amount ItemAmount) int {
 func (c *ShoppingCart) Clear() {
 	c.contents = nil
 }
+```
+
+```py
+class ShoppingCart:
+	def __init__(self) -> None:
+		self._contents: list[Item] = []
+
+	# pure: depends only on its arguments
+	@staticmethod
+	def _line_total(unit_price: int, amount: ItemAmount) -> int:
+		return unit_price * amount
+
+	# idempotent: a second call leaves the same state
+	def clear(self) -> None:
+		self._contents = []
 ```
 
 ## 23. The body: three binding strengths
@@ -1539,8 +1886,21 @@ func (c *Checkout) Run(input map[string]any) (Receipt, error) {
 }
 ```
 
-The `should:` line is not implemented in either fragment, and both still
-conform.
+```py
+class Checkout:
+	def run(self, data: object) -> Receipt:
+		"""Raises EmptyCart."""
+		cart = parse_cart(data)  # convert: cast and validate
+		if not cart.items:
+			raise EmptyCart
+		order_number = next_order_number()  # must: shared by all reservations
+		for item in cart.items:
+			self._stock.reserve(item, order_number)
+		return self._pay(cart, order_number)
+```
+
+The `should:` line is not implemented in any of the fragments, and all of
+them still conform.
 
 ---
 
@@ -1602,6 +1962,20 @@ func (l *DocumentLoader) Load(ctx context.Context, id DocID) (Document, error) {
 }
 ```
 
+```py
+# deferred is `async def`: the caller awaits the result.
+class DocumentLoader:
+	def __init__(self, storage: Storage) -> None:
+		self._storage = storage
+
+	async def load(self, doc_id: DocId) -> Result[Document, NotFound]:
+		try:
+			data = await self._storage.read(doc_id)
+		except MissingKey:
+			return Err(NotFound())
+		return Ok(parse_document(data))
+```
+
 ## 25. Parallel steps
 
 Some steps do not depend on each other and need not wait for each other.
@@ -1648,6 +2022,16 @@ func (c *Checkout) prepare(ctx context.Context, cart Cart) error {
 	}
 	return c.payments.Charge(ctx, cart)
 }
+```
+
+```py
+class Checkout:
+	async def _prepare(self, cart: Cart) -> None:
+		async with asyncio.TaskGroup() as group:
+			group.create_task(self._prices.quote(cart))
+			group.create_task(self._stock.reserve(cart))
+			group.create_task(self._fraud.score(cart))
+		await self._payments.charge(cart)
 ```
 
 ---
@@ -1724,6 +2108,19 @@ func (c *LimitedCart) validateLimitedAmount(amount ItemAmount) error {
 }
 ```
 
+```py
+class LimitedCart(ShoppingCart):
+	@override
+	def add(self, item: Item) -> None:
+		"""Raises TooMuch."""
+		self._validate_limited_amount(item.amount)
+		super().add(item)
+
+	def _validate_limited_amount(self, amount: ItemAmount) -> None:
+		if amount > 10:
+			raise TooMuch
+```
+
 ## 27. Interfaces
 
 An interface fixes what a component looks like from outside and says
@@ -1786,6 +2183,26 @@ var _ ItemContainer = (*ShoppingCart)(nil)
 
 // satisfies: Go interfaces are satisfied implicitly, so a Wishlist with
 // the same two methods is an ItemContainer without saying so.
+```
+
+```py
+class ItemContainer(Protocol):
+	def add(self, item: Item) -> None: ...
+	def contains(self, item_id: ItemId) -> bool: ...
+
+# implements: the conformance is stated, and a type checker verifies it.
+class ShoppingCart(ItemContainer):
+	def __init__(self) -> None:
+		self._contents: list[Item] = []
+
+	def add(self, item: Item) -> None:
+		self._contents.append(replace(item))
+
+	def contains(self, item_id: ItemId) -> bool:
+		return any(item.id == item_id for item in self._contents)
+
+# satisfies: Wishlist declares nothing; a Protocol is structural, so a type
+# checker accepts it wherever an ItemContainer is expected.
 ```
 
 ## 28. Design patterns
@@ -1852,6 +2269,20 @@ func GetConfig() *Config {
 	currentOnce.Do(func() { current = &Config{} })
 	return current
 }
+```
+
+```py
+class Config:
+	_current: ClassVar['Config | None'] = None
+
+	@classmethod
+	def get(cls) -> 'Config':
+		if cls._current is None:
+			cls._current = cls()
+		return cls._current
+
+# Python has no private constructors: that clients go through Config.get()
+# is a convention the pattern's prose states and nothing enforces.
 ```
 
 ---
@@ -1941,6 +2372,27 @@ func (s *UserSession) Logout() {
 }
 ```
 
+```py
+class SessionState(Enum):
+	ANONYMOUS = 'anonymous'
+	LOGGED_IN = 'logged in'
+
+class UserSession:
+	def __init__(self) -> None:
+		self._state = SessionState.ANONYMOUS
+
+	def login(self, username: str, password: str) -> bool:
+		"""Requires: the session is anonymous."""
+		if credentials_valid(username, password):
+			self._state = SessionState.LOGGED_IN
+			return True
+		return False
+
+	def logout(self) -> None:
+		"""Requires: the session is logged in."""
+		self._state = SessionState.ANONYMOUS
+```
+
 ## 30. Call protocols
 
 Some components only work when their operations are called in the right
@@ -1981,6 +2433,16 @@ defer session.Close() // required: the protocol does not mark it optional
 rows := session.Query("SELECT id FROM orders")
 fmt.Println(len(rows))
 session.Execute("DELETE FROM carts WHERE expired")
+```
+
+```py
+session = DbSession()
+session.connect(url)
+try:
+	rows = session.query('SELECT id FROM orders')
+	session.execute('DELETE FROM carts WHERE expired')
+finally:
+	session.close()  # required: the protocol does not mark it optional
 ```
 
 ## 31. Events and listeners
@@ -2073,6 +2535,31 @@ func NewStockWatcher(orderEvents *Channel) *StockWatcher {
 }
 ```
 
+```py
+@dataclass
+class Envelope:
+	topic: str
+
+class ShoppingCart:
+	def __init__(self, order_events: Channel[Envelope]) -> None:
+		self._contents: list[Item] = []
+		self._order_events = order_events
+
+	def add(self, item: Item) -> None:
+		self._contents.append(replace(item))
+		self._order_events.publish('AddedToCart', item)
+
+class StockWatcher:
+	def __init__(self, order_events: Channel[Envelope]) -> None:
+		order_events.subscribe('AddedToCart', self._on_added_to_cart)
+
+	def _on_added_to_cart(self, item: Item) -> None:
+		if item.amount > 10:
+			self._flag_for_stock_check(item)
+		else:
+			self._decrease_stock(item)
+```
+
 ---
 
 # Boundaries and process
@@ -2153,6 +2640,23 @@ func (api *CartAPI) AddItem(w http.ResponseWriter, r *http.Request) {
 		writeSuccess(w, true)
 	}
 }
+```
+
+```py
+@app.post('/cart/items')
+def add_item() -> tuple[dict[str, object], int]:
+	try:
+		item = parse_item(request.get_json(silent=True))  # validate against Item
+	except ValueError:
+		return {'ok': False, 'error': 'InvalidItem'}, 400
+	try:
+		cart.add(item)
+	except (TooMuch, DuplicateItem) as error:
+		return {'ok': False, 'error': type(error).__name__}, 409
+	except Exception:
+		# Not part of the contract: an unexpected fault ends as a transport error.
+		return {}, 500
+	return {'ok': True, 'value': True}, 200
 ```
 
 ## 33. Open decisions
@@ -2252,6 +2756,33 @@ func (s *SessionStore) evictExpired() {
 		return !entry.expiresAt.After(now)
 	})
 }
+```
+
+```py
+# IMPL: chosen by the implementor and reported back to the author.
+SessionToken = NewType('SessionToken', str)
+
+@dataclass
+class _Session:
+	user_id: str
+	expires_at: float
+
+class SessionStore:
+	def __init__(self) -> None:
+		self._sessions: dict[SessionToken, _Session] = {}
+
+	def create(self, user_id: str) -> SessionToken:
+		token = SessionToken(secrets.token_hex(32))
+		self._sessions[token] = _Session(user_id, time.time() + SESSION_TTL_SECONDS)
+		return token
+
+	# expire(): not implemented — its return type is still TBD, the author's call.
+
+	# IDC: how the expired sessions are found is free, and nobody needs to hear.
+	def _evict_expired(self) -> None:
+		now = time.time()
+		for token in [token for token, session in self._sessions.items() if session.expires_at <= now]:
+			del self._sessions[token]
 ```
 
 ---

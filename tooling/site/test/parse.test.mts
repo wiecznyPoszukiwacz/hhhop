@@ -46,7 +46,17 @@ test('the live ONBOARDING.md passes the structural checks', () => {
 	model.features.forEach((feature, index) => {
 		assert.equal(feature.n, index + 1);
 		assert.equal(feature.slug, slugOf(feature.n, feature.title));
+		assert.ok(feature.py !== undefined, `feature ${feature.n} "${feature.title}": the \`py\` code fence is missing`);
 	});
+});
+
+test('a feature may carry one Python fragment; without it the model has no `py` key', () => {
+	const plain = parseOnboarding(documentWith(['# Group A', '', ...featureLines(1, 'First thing')])).features[0]!;
+	assert.ok(!('py' in plain));
+	const python = ['```py', 'A = str', '```', ''];
+	const withPython = [...featureLines(1, 'First thing'), ...python];
+	assert.equal(parseOnboarding(documentWith(['# Group A', '', ...withPython])).features[0]!.py, 'A = str');
+	assertStructureError(documentWith(['# Group A', '', ...withPython, ...python]), /feature 1 "First thing": more than one `py` code fence/);
 });
 
 test('a minimal well-formed document parses', () => {

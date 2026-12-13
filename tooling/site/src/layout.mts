@@ -29,7 +29,7 @@ export const SCRIPT_PATH = 'site.js';
  * The Content-Security-Policy in `nginx/default.conf` allows it by its
  * SHA-256 hash; a test keeps the two in step.
  */
-export const LANGUAGE_BOOT = "(function(){var c=document.documentElement.classList;c.add('js');try{if(localStorage.getItem('hhhop.lang')==='go')c.add('lang-go')}catch(e){}})()";
+export const LANGUAGE_BOOT = "(function(){var c=document.documentElement.classList;c.add('js');try{var l=localStorage.getItem('hhhop.lang');if(l==='go'||l==='py')c.add('lang-'+l)}catch(e){}})()";
 
 /** Returns the output path of a feature page, relative to the site root. */
 export function featurePath(feature: Feature): string {

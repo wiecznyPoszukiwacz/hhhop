@@ -16,7 +16,7 @@ po kroku, opisać luźno albo jednym słowem oddać decyzję implementującemu.
 
 - [`ONBOARDING.md`](ONBOARDING.md) — wprowadzenie dla programisty (po
   angielsku): funkcje języka po kolei, każda z przykładem specyfikacji hhhop
-  oraz implementacją w TypeScript i Go.
+  oraz implementacją w TypeScript, Go i Pythonie.
 - [`spec/hhhop-spec-v1.2.md`](spec/hhhop-spec-v1.2.md) — specyfikacja języka.
   Dodatek A zawiera kompletny przykład.
 

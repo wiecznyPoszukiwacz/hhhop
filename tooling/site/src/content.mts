@@ -56,8 +56,8 @@ export const LANDING = {
 	sampleSpecNote: 'written by the author',
 	sampleCodeFile: 'checkout.ts',
 	sampleCodeNote: 'one possible implementation',
-	sampleNote: 'The specification says nothing about how the code is written. The same file can be implemented in TypeScript, Go or any other language.',
-	sampleLink: 'See this example with a Go implementation',
+	sampleNote: 'The specification says nothing about how the code is written. The same file can be implemented in TypeScript, Go, Python or any other language.',
+	sampleLink: 'See this example implemented in Go and Python',
 
 	ideasHeading: 'Five ideas',
 
@@ -142,7 +142,7 @@ export const FEATURES_INDEX = {
 	headingAfterCount: ' features, ',
 	headingAccent: 'one spec',
 	headingEnd: ' at a time',
-	lede: 'A feature-by-feature tour of hhhop for someone who writes code for a living and has never seen the language. Each feature shows a specification fragment next to one possible implementation in TypeScript and Go.',
+	lede: 'A feature-by-feature tour of hhhop for someone who writes code for a living and has never seen the language. Each feature shows a specification fragment next to one possible implementation in TypeScript, Go and Python.',
 	noteStart: 'This is an introduction, not the definition. The single source of truth is the ',
 	noteLink: 'language specification v1.1',
 	noteEnd: '; section numbers such as §6.3 point into it.',
@@ -169,7 +169,7 @@ export const FEATURE_PAGE = {
 	panelKind: '.hhhop',
 	implementationCaption: 'one possible implementation',
 	languageLabel: 'Language',
-	languages: { ts: 'TypeScript', go: 'Go' },
+	languages: { ts: 'TypeScript', go: 'Go', py: 'Python' },
 	stepsLabel: 'Previous and next feature',
 	previous: 'Previous: ',
 	next: 'Next: ',

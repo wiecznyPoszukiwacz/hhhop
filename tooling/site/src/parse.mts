@@ -39,7 +39,7 @@ const FIRST_SENTENCE = /^(.+?[.?!:])(\s|$)/;
 /** Line prefixes that end a paragraph. */
 const PARAGRAPH_STOPS = ['```', '- ', '|', '#', '>'];
 /** Fence tags of a feature, mapped to the model field they fill. */
-const FENCE_FIELDS: Readonly<Record<string, 'spec' | 'ts' | 'go'>> = { hhhop: 'spec', ts: 'ts', go: 'go' };
+const FENCE_FIELDS: Readonly<Record<string, 'spec' | 'ts' | 'go' | 'py'>> = { hhhop: 'spec', ts: 'ts', go: 'go', py: 'py' };
 
 /** Name of the document a `StructureError` is about unless it says otherwise. */
 const ONBOARDING_NAME = 'ONBOARDING.md';
@@ -225,7 +225,7 @@ function buildFeature(draft: FeatureDraft): Feature {
 	const kinds = blocks.map((block) => block.kind);
 	const first = kinds.indexOf('code');
 	const last = kinds.lastIndexOf('code');
-	if (first < 0) throw new StructureError(`${where}: no code fences found; expected one each of hhhop, ts, go`);
+	if (first < 0) throw new StructureError(`${where}: no code fences found; expected one each of hhhop, ts, go and optionally py`);
 
 	const before = blocks.slice(0, first);
 	const lede = before[0];
@@ -240,17 +240,17 @@ function buildFeature(draft: FeatureDraft): Feature {
 		? [{ kind: 'p', segs: tail }, ...before.slice(2)]
 		: before.slice(2);
 
-	const fragments: Partial<Record<'spec' | 'ts' | 'go', string>> = {};
+	const fragments: Partial<Record<'spec' | 'ts' | 'go' | 'py', string>> = {};
 	for (const block of blocks.slice(first, last + 1)) {
 		if (block.kind !== 'code') {
 			throw new StructureError(`${where}: text between the code fences would be dropped; move it before or after them`);
 		}
 		const field = FENCE_FIELDS[block.lang];
-		if (!field) throw new StructureError(`${where}: unexpected \`${block.lang}\` code fence; expected hhhop, ts, go`);
+		if (!field) throw new StructureError(`${where}: unexpected \`${block.lang}\` code fence; expected hhhop, ts, go, py`);
 		if (fragments[field] !== undefined) throw new StructureError(`${where}: more than one \`${block.lang}\` code fence`);
 		fragments[field] = block.text;
 	}
-	const { spec, ts, go } = fragments;
+	const { spec, ts, go, py } = fragments;
 	if (spec === undefined) throw new StructureError(`${where}: the \`hhhop\` code fence is missing`);
 	if (ts === undefined) throw new StructureError(`${where}: the \`ts\` code fence is missing`);
 	if (go === undefined) throw new StructureError(`${where}: the \`go\` code fence is missing`);
@@ -265,6 +265,7 @@ function buildFeature(draft: FeatureDraft): Feature {
 		spec,
 		ts,
 		go,
+		...(py === undefined ? {} : { py }),
 		keywords: keywordsOf(offers),
 		slug: slugOf(draft.n, draft.title),
 		teaser: firstSentence(plainText(lede.segs)),

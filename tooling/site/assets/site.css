@@ -592,11 +592,14 @@ th.marker {
 }
 
 .js .impl[data-lang='go'],
-.js.lang-go .impl[data-lang='ts'] {
+.js .impl[data-lang='py'],
+.js.lang-go .impl[data-lang='ts'],
+.js.lang-py .impl[data-lang='ts'] {
 	display: none;
 }
 
-.js.lang-go .impl[data-lang='go'] {
+.js.lang-go .impl[data-lang='go'],
+.js.lang-py .impl[data-lang='py'] {
 	display: block;
 }
 

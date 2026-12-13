@@ -1,5 +1,5 @@
 /**
- * Build-time syntax highlighting for hhhop, TypeScript and Go.
+ * Build-time syntax highlighting for hhhop, TypeScript, Go and Python.
  *
  * A source line is first stripped of its leading tabs (indentation is
  * rendered as padding). The rest becomes tokens `{ t, c }`; joining the
@@ -10,7 +10,9 @@
  * keyword; the rest is scanned for comments, prose, strings, labels,
  * placeholders and formal phrases. Prose starts at `~` and runs to the
  * end of the line, but stops before ` -> `. TypeScript and Go share one
- * lexer: comments, strings and a fixed keyword list.
+ * lexer: comments, strings and a fixed keyword list. Python has its own
+ * of the same kind; a docstring counts as a comment, and one that spans
+ * several lines is followed from line to line by `highlight`.
  */
 
 import type { CodeLanguage, CodeLine, Token, TokenClass } from './types.mjs';
@@ -27,8 +29,17 @@ const HHHOP_REST_CLASSES: readonly TokenClass[] = ['cm', 'p', 's', 's', 'm', 'k3
 const CODE = /(\/\/.*$|^\/\*\*.*$|^ \*(?: .*|\/)?$)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`)|\b(class|interface|type|const|let|var|function|func|return|if|else|for|of|new|throw|try|catch|finally|public|private|readonly|static|async|await|extends|implements|import|from|export|as|override|using|switch|case|default|struct|range|defer|nil|continue|undefined|true|false|this)\b/g;
 /** Token class of each capture group of `CODE`. */
 const CODE_CLASSES: readonly TokenClass[] = ['dc', 'ds', 'dk'];
+/**
+ * Comments and docstrings, strings and keywords of Python. The soft
+ * keyword `type` counts only where it opens a type alias statement.
+ */
+const PYTHON = /(#.*$|"""(?:[^"\\]|\\.|"(?!""))*""")|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|\b(and|as|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|if|import|in|is|lambda|not|or|pass|raise|return|try|while|with|yield|None|True|False|self)\b|^(type)(?= \w)/g;
+/** Token class of each capture group of `PYTHON`. */
+const PYTHON_CLASSES: readonly TokenClass[] = ['dc', 'ds', 'dk', 'dk'];
+/** Delimiter of a Python docstring. */
+const DOCSTRING_QUOTES = '"""';
 /** A line comment that opens with a placeholder word. */
-const MARKED_COMMENT = /^(\/\/ )(IMPL|IDC|TBD|IDK|PICK)\b(.*)$/;
+const MARKED_COMMENT = /^(\/\/ |# )(IMPL|IDC|TBD|IDK|PICK)\b(.*)$/;
 
 /**
  * Appends the tokens of `text` to `out`: every match of `pattern` gets
@@ -63,6 +74,10 @@ function scan(text: string, pattern: RegExp, classes: readonly TokenClass[], mar
 export function lexLine(line: string, language: CodeLanguage): Token[] {
 	if (line === '') return [{ t: ' ', c: '' }];
 	const out: Token[] = [];
+	if (language === 'py') {
+		scan(line, PYTHON, PYTHON_CLASSES, true, out);
+		return out;
+	}
 	if (language !== 'hhhop') {
 		scan(line, CODE, CODE_CLASSES, true, out);
 		return out;
@@ -81,10 +96,23 @@ export function lexLine(line: string, language: CodeLanguage): Token[] {
 	return out;
 }
 
-/** Highlights a code fragment: one entry per source line, with its tab depth and tokens. */
+/**
+ * Highlights a code fragment: one entry per source line, with its tab
+ * depth and tokens. In Python a docstring that is still open at the end
+ * of a line makes the following lines comments, up to and including the
+ * line that closes it.
+ */
 export function highlight(text: string, language: CodeLanguage): CodeLine[] {
+	let inDocstring = false;
 	return text.split('\n').map((line) => {
 		const tabs = line.length - line.replace(/^\t+/, '').length;
-		return { tabs, toks: lexLine(line.slice(tabs), language) };
+		const rest = line.slice(tabs);
+		if (language !== 'py') return { tabs, toks: lexLine(rest, language) };
+		const opens = !inDocstring && rest.startsWith(DOCSTRING_QUOTES) && !rest.includes(DOCSTRING_QUOTES, DOCSTRING_QUOTES.length);
+		if (!inDocstring && !opens) return { tabs, toks: lexLine(rest, language) };
+		if (inDocstring && rest.includes(DOCSTRING_QUOTES)) inDocstring = false;
+		else inDocstring = true;
+		const toks: Token[] = rest === '' ? [{ t: ' ', c: '' }] : [{ t: rest, c: 'dc' }];
+		return { tabs, toks };
 	});
 }
