@@ -10,7 +10,7 @@ import type { IdeaTile, TreeEntry } from './types.mjs';
 
 /** External link targets. */
 export const LINKS = {
-	specification: 'https://github.com/wiecznyPoszukiwacz/hhhop/blob/develop/spec/hhhop-spec-v1.1.md',
+	specification: 'https://github.com/wiecznyPoszukiwacz/hhhop/blob/develop/spec/hhhop-spec-v1.2.md',
 	repository: 'https://github.com/wiecznyPoszukiwacz/hhhop',
 	license: 'https://github.com/wiecznyPoszukiwacz/hhhop/blob/develop/LICENSE',
 	repositoryLabel: 'github.com/wiecznyPoszukiwacz/hhhop',

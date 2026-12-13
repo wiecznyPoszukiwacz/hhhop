@@ -1,5 +1,10 @@
 # Changelog — @hhhop/site
 
+## 0.7.1 — 2026-12-13
+
+- The link `Specification`, in the header and in the closing band,
+  leads to version 1.2 of the specification.
+
 ## 0.7.0 — 2026-12-13
 
 The demo and the explainer: the stage of the `@hhhop/demo` engine and
