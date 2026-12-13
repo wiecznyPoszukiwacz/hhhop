@@ -12,6 +12,7 @@ export * from './types.mjs';
 export { applyParts, applyStep, DiffError, emptyPanes, GENERATED_ID_PREFIX, replay } from './apply.mjs';
 export { addressOf, CATALOGUE_FORMAT, CatalogueError, entryOf, loadCatalogue, parseCatalogue, requestedScenario, SCENARIO_PARAMETER } from './catalogue.mjs';
 export { countLines, countMarks } from './count.mjs';
+export { driftedText, driftGroups, driftPause, MAX_DRIFT_PAUSE, MIN_DRIFT_PAUSE, nextTurn } from './drift.mjs';
 export { linkMap } from './links.mjs';
 export { LoadError, loadScenario } from './load.mjs';
 export { Player } from './player.mjs';

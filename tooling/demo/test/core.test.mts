@@ -662,3 +662,77 @@ test('parseScenario throws an error that carries every problem', () => {
 		return true;
 	});
 });
+
+/**
+ * Returns a scenario whose step `start` inserts two lines of one group
+ * of variants, a declaration and a call of it, and whose step `pin`
+ * settles both.
+ */
+function drifting(): Scenario {
+	return {
+		format: 'hhhop-demo/1',
+		id: 'drifting',
+		title: 'Drifting names',
+		panes: [
+			{ id: 'spec', title: 'a.hhhop', language: 'hhhop' },
+			{ id: 'code', title: 'a.ts', language: 'ts' },
+		],
+		start: 'start',
+		steps: {
+			start: {
+				name: 'Start',
+				description: '',
+				diffs: {
+					spec: [{ op: 'insert', after: null, lines: [{ id: 'ask', text: '~ look a product up' }] }],
+					code: [{ op: 'insert', after: null, lines: [
+						{ id: 'decl', text: 'find(sku)', from: ['ask'], variants: { group: 'lookup', texts: ['lookup(sku)', 'get(sku)'] } },
+						{ id: 'call', text: 'catalogue.find(sku)', variants: { group: 'lookup', texts: ['catalogue.lookup(sku)', 'catalogue.get(sku)'] } },
+					] }],
+				},
+				next: ['pin'],
+			},
+			pin: {
+				name: 'Pin',
+				description: '',
+				diffs: {
+					code: [
+						{ op: 'set', line: 'decl', variants: null },
+						{ op: 'set', line: 'call', text: 'catalogue.find(sku) // pinned' },
+					],
+				},
+				next: [],
+			},
+		},
+	};
+}
+
+test('a line carries its variants until a set takes them away or gives it a new content', () => {
+	const scenario = parseScenario(drifting());
+	const [, code] = replay(scenario, ['start']);
+	assert.deepEqual(code?.lines.map((line) => line.variants), [
+		{ group: 'lookup', texts: ['lookup(sku)', 'get(sku)'] },
+		{ group: 'lookup', texts: ['catalogue.lookup(sku)', 'catalogue.get(sku)'] },
+	]);
+	const [, pinned] = replay(scenario, ['start', 'pin']);
+	assert.deepEqual(pinned?.lines.map((line) => line.variants), [undefined, undefined]);
+	assert.deepEqual(pinned?.changed, ['decl', 'call']);
+});
+
+test('a set of marks leaves the variants of a line, and a set may give new ones with a new content', () => {
+	const scenario = drifting();
+	scenario.steps['pin']!.diffs['code'] = [
+		{ op: 'set', line: 'decl', marks: ['guess'] },
+		{ op: 'set', line: 'call', text: 'shop.find(sku)', variants: { group: 'lookup', texts: ['shop.lookup(sku)', 'shop.get(sku)'] } },
+	];
+	const [, code] = replay(parseScenario(scenario), ['start', 'pin']);
+	assert.deepEqual(code?.lines.map((line) => line.variants?.texts), [['lookup(sku)', 'get(sku)'], ['shop.lookup(sku)', 'shop.get(sku)']]);
+});
+
+test('validation reports variants of the wrong shape and a group whose lines differ in their number', () => {
+	const shape = drifting();
+	shape.steps['start']!.diffs['code'] = [{ op: 'insert', after: null, lines: [{ text: 'find(sku)', variants: { group: '', texts: [] } }] }];
+	assert.deepEqual(validateScenario(shape).map((issue) => [issue.code, issue.where]), [['invalid-field', 'steps.start.diffs.code[0].lines[0].variants']]);
+	const uneven = drifting();
+	uneven.steps['pin']!.diffs['code'] = [{ op: 'set', line: 'call', variants: { group: 'lookup', texts: ['catalogue.lookup(sku)'] } }];
+	assert.deepEqual(validateScenario(uneven).map((issue) => [issue.code, issue.where]), [['uneven-variants', 'steps.pin']]);
+});

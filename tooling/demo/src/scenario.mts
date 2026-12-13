@@ -53,6 +53,14 @@ function checkOptionalList(issues: ScenarioIssue[], value: unknown, where: strin
 	if (value !== undefined && !isStringList(value)) report(issues, 'invalid-field', where, 'must be a list of strings');
 }
 
+/** Reports `value` unless it is absent or the variants of a line: a group and at least one text. */
+function checkVariants(issues: ScenarioIssue[], value: unknown, where: string): void {
+	if (value === undefined) return;
+	if (!isRecord(value) || typeof value['group'] !== 'string' || value['group'] === '' || !isStringList(value['texts']) || value['texts'].length === 0) {
+		report(issues, 'invalid-field', where, 'must be an object with a non-empty "group" and a non-empty list "texts"');
+	}
+}
+
 /** Checks one line of an `insert` operation. */
 function checkNewLine(issues: ScenarioIssue[], line: unknown, where: string): void {
 	if (typeof line === 'string') return;
@@ -70,6 +78,7 @@ function checkNewLine(issues: ScenarioIssue[], line: unknown, where: string): vo
 	}
 	checkOptionalList(issues, line['marks'], `${where}.marks`);
 	checkOptionalList(issues, line['from'], `${where}.from`);
+	checkVariants(issues, line['variants'], `${where}.variants`);
 }
 
 /** Checks an `insert` operation. */
@@ -97,8 +106,9 @@ function checkSet(issues: ScenarioIssue[], op: Record<string, unknown>, where: s
 	}
 	checkOptionalList(issues, op['marks'], `${where}.marks`);
 	checkOptionalList(issues, op['from'], `${where}.from`);
-	if (['text', 'replace', 'marks', 'from'].every((key) => op[key] === undefined)) {
-		report(issues, 'invalid-field', where, 'a set must give "text", "replace", "marks" or "from"');
+	if (op['variants'] !== null) checkVariants(issues, op['variants'], `${where}.variants`);
+	if (['text', 'replace', 'marks', 'from', 'variants'].every((key) => op[key] === undefined)) {
+		report(issues, 'invalid-field', where, 'a set must give "text", "replace", "marks", "from" or "variants"');
 	}
 }
 

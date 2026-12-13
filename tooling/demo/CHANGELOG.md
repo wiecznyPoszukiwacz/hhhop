@@ -1,5 +1,49 @@
 # Changelog — @hhhop/demo
 
+## 0.9.0 — 2026-12-13
+
+- A line may carry variants: the other contents it may come out with
+  while nothing in the source settles it, such as another name of a
+  method. A line of an `insert` and a `set` take the field `variants`,
+  a group and a list of texts. The lines of one group change together,
+  each to its text of the same position, so all of them carry the same
+  number of texts; validation reports a group that does not
+  (`uneven-variants`). A `set` that gives a line a new content takes
+  its variants away unless it gives new ones, and `"variants": null`
+  takes them away from a line that keeps its content. The state of a
+  presentation carries the variants and does not choose among them.
+
+- The view lets the lines with variants drift. Every few seconds, at
+  a random moment, one group turns: its lines settle, all at once,
+  into another of their contents, the way derived lines settle after
+  a move. A line keeps the content it has turned to until the next
+  turn, and a step that takes its variants away brings it back to its
+  own content in sight. Nothing turns while a move is shown or the
+  page is hidden, and without motion every line shows its own
+  content. `driftedText`, `driftGroups`, `nextTurn` and `driftPause`
+  hold the part of this that needs no page.
+
+- A new scenario, `catalogue` ("A product catalogue with a database"),
+  with six panes: three files of the specification (`catalogue.hhhop`,
+  `types.hhhop`, `patterns.hhhop`) and `catalogue.ts`, `price-format.ts`
+  and `schema.sql`. It opens as a prompt: a component described in a few
+  sentences, the way one would ask an AI to build it, and the second
+  step only adds sentences; seven lines of what follows are marked as
+  guesses, and the lines nothing pins down drift: the name of a method,
+  the name of the table in the schema and in every statement, the size
+  of a column, the path of the database. The following steps bring
+  structure in and settle the guesses: headers of the operations,
+  constrained types that feed both the checks and the columns of the
+  table, a `managed` tool, which brings in the release of a connection
+  that the prose never asked for, `init` and `deinit`, a pattern written
+  in its own file and adopted with `follows`, and a delegate. On the way
+  the types move to a file of their own, and a small library arrives
+  that writes a price for the UI and reads one back. Then a price turns
+  from a float into a whole number of cents: a change of one type that
+  reaches the check, the column and both functions of the library. The
+  last step adds a field: four lines of the specification, eleven lines
+  in two files.
+
 ## 0.8.0 — 2026-12-13
 
 - A stage that shows the scenario its address asks for: the new

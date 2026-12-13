@@ -1,0 +1,463 @@
+{
+	"format": "hhhop-demo/1",
+	"id": "catalogue",
+	"title": "A product catalogue with a database",
+	"panes": [
+		{ "id": "spec", "title": "catalogue.hhhop", "language": "hhhop", "side": "source" },
+		{ "id": "types", "title": "types.hhhop", "language": "hhhop", "side": "source" },
+		{ "id": "patterns", "title": "patterns.hhhop", "language": "hhhop", "side": "source" },
+		{ "id": "code", "title": "catalogue.ts", "language": "ts", "side": "derived" },
+		{ "id": "format", "title": "price-format.ts", "language": "ts", "side": "derived" },
+		{ "id": "sql", "title": "schema.sql", "language": "sql", "side": "derived" }
+	],
+	"marks": {
+		"guess": { "label": "Guessed by the AI" }
+	},
+	"start": "prompt",
+	"steps": {
+		"prompt": {
+			"name": "Start",
+			"description": "The whole specification is a prompt: a few sentences, the way one would ask an AI to build the thing. The code and the table follow from them. The marked lines are guesses. The sentences do not say where the database comes from, what the table is called, how a rejection is reported, what a lookup gives when nothing is found, or how large a price can be. Watch the lines nothing pins down: ask again, and a name, the table or the size of a column comes out differently.",
+			"diffs": {
+				"spec": [
+					{ "op": "insert", "after": null, "lines": [
+						{ "id": "class", "text": "component Catalogue" },
+						{ "id": "about", "text": "\t~ Build me a product catalogue for our shop and keep it in a database." },
+						{ "id": "about.repo", "text": "\t~ I want to add a product and to look one up by its SKU." },
+						{ "id": "rule.a", "text": "\t~ A SKU is 8 uppercase letters and digits, a name is 1 to 80 characters," },
+						{ "id": "rule.b", "text": "\t~ and a price is not negative, with at most two decimal places; reject anything else." }
+					] }
+				],
+				"code": [
+					{ "op": "insert", "after": null, "lines": [
+						{ "id": "ts.import", "text": "import type { Database } from './database.js'" },
+						{ "id": "ts.import.gap", "text": "" },
+						{ "id": "ts.product", "text": "export type Product = { sku: string; name: string; price: number }", "from": ["rule.a", "rule.b"] },
+						{ "id": "ts.result", "text": "export type Result<T> = { ok: true; value: T } | { ok: false; error: 'InvalidProduct' }", "marks": ["guess"], "from": ["rule.b"] },
+						{ "id": "ts.result.gap", "text": "" },
+						{ "id": "ts.class", "text": "export class Catalogue {", "from": ["class"] },
+						{ "id": "ts.ctor", "text": "\tpublic constructor(private readonly db: Database) {}", "marks": ["guess"], "from": ["about"] },
+						{ "id": "ts.ctor.gap", "text": "" },
+						{ "id": "ts.add", "text": "\tpublic add(product: Product): Result<void> {", "from": ["about.repo"] },
+						{ "id": "ts.add.sku", "text": "\t\tif (!/^[A-Z0-9]{8}$/.test(product.sku)) return { ok: false, error: 'InvalidProduct' }", "from": ["rule.a"] },
+						{ "id": "ts.add.name", "text": "\t\tif (product.name.length < 1 || product.name.length > 80) return { ok: false, error: 'InvalidProduct' }", "from": ["rule.a"] },
+						{ "id": "ts.add.price", "text": "\t\tif (product.price < 0 || Number(product.price.toFixed(2)) !== product.price) return { ok: false, error: 'InvalidProduct' }", "from": ["rule.b"] },
+						{ "id": "ts.add.insert", "text": "\t\tthis.db.run('INSERT INTO products (sku, name, price) VALUES (?, ?, ?)', [product.sku, product.name, product.price])", "variants": { "group": "table", "texts": ["\t\tthis.db.run('INSERT INTO product (sku, name, price) VALUES (?, ?, ?)', [product.sku, product.name, product.price])", "\t\tthis.db.run('INSERT INTO catalogue (sku, name, price) VALUES (?, ?, ?)', [product.sku, product.name, product.price])"] } },
+						{ "id": "ts.add.ok", "text": "\t\treturn { ok: true, value: undefined }" },
+						{ "id": "ts.add.end", "text": "\t}" },
+						{ "id": "ts.add.gap", "text": "" },
+						{ "id": "ts.find", "text": "\tpublic find(sku: string): Result<Product | undefined> {", "marks": ["guess"], "from": ["about.repo"], "variants": { "group": "lookup", "texts": ["\tpublic lookUp(sku: string): Result<Product | undefined> {", "\tpublic get(sku: string): Result<Product | undefined> {", "\tpublic findBySku(sku: string): Result<Product | undefined> {"] } },
+						{ "id": "ts.find.sku", "text": "\t\tif (!/^[A-Z0-9]{8}$/.test(sku)) return { ok: false, error: 'InvalidProduct' }", "from": ["rule.a"] },
+						{ "id": "ts.find.select", "text": "\t\tconst product = this.db.get<Product>('SELECT sku, name, price FROM products WHERE sku = ?', [sku])", "variants": { "group": "table", "texts": ["\t\tconst product = this.db.get<Product>('SELECT sku, name, price FROM product WHERE sku = ?', [sku])", "\t\tconst product = this.db.get<Product>('SELECT sku, name, price FROM catalogue WHERE sku = ?', [sku])"] } },
+						{ "id": "ts.find.ok", "text": "\t\treturn { ok: true, value: product }" },
+						{ "id": "ts.find.end", "text": "\t}" },
+						{ "id": "ts.end", "text": "}" }
+					] }
+				],
+				"sql": [
+					{ "op": "insert", "after": null, "lines": [
+						{ "id": "sql.table", "text": "CREATE TABLE products (", "marks": ["guess"], "from": ["about"], "variants": { "group": "table", "texts": ["CREATE TABLE product (", "CREATE TABLE catalogue ("] } },
+						{ "id": "sql.sku", "text": "\tsku CHAR(8) PRIMARY KEY CHECK (sku SIMILAR TO '[A-Z0-9]{8}'),", "from": ["rule.a"] },
+						{ "id": "sql.name", "text": "\tname VARCHAR(80) NOT NULL CHECK (char_length(name) >= 1),", "from": ["rule.a"] },
+						{ "id": "sql.price", "text": "\tprice NUMERIC(10,2) NOT NULL CHECK (price >= 0)", "marks": ["guess"], "from": ["rule.b"], "variants": { "group": "price-size", "texts": ["\tprice NUMERIC(12,2) NOT NULL CHECK (price >= 0)", "\tprice DECIMAL(8,2) NOT NULL CHECK (price >= 0)", "\tprice NUMERIC(19,2) NOT NULL CHECK (price >= 0)"] } },
+						{ "id": "sql.end", "text": ");" }
+					] }
+				]
+			},
+			"next": ["more"]
+		},
+		"more": {
+			"name": "Ask for more",
+			"description": "The prompt grows by three sentences: the catalogue opens its own database connection, it can remove and list, and a shop looks products up through it. The code grows much faster, the check of the SKU is copied into every method that takes one, and two more names are guessed and keep changing.",
+			"diffs": {
+				"spec": [
+					{ "op": "insert", "after": "about", "note": "Who owns the connection.", "lines": [
+						{ "id": "about.db", "text": "\t~ It opens its own database connection." }
+					] },
+					{ "op": "set", "line": "about.repo", "text": "\t~ It works like a repository: add, find, remove and list all.", "note": "Two more things to do with a product." },
+					{ "op": "insert", "before": null, "note": "And a second component, in one sentence.", "lines": [
+						{ "id": "shop.pre.gap", "text": "" },
+						{ "id": "shop", "text": "component Shop" },
+						{ "id": "shop.about", "text": "\t~ The storefront: looks products up in the catalogue." }
+					] }
+				],
+				"code": [
+					{ "op": "set", "line": "ts.import", "text": "import { openDatabase, type Database } from './database.js'" },
+					{ "op": "set", "line": "ts.ctor", "text": "\tprivate readonly db: Database = openDatabase('catalogue.db')", "from": ["about.db"], "variants": { "group": "db-path", "texts": ["\tprivate readonly db: Database = openDatabase('products.db')", "\tprivate readonly db: Database = openDatabase('shop.sqlite')", "\tprivate readonly db: Database = openDatabase('data/catalogue.sqlite3')"] }, "note": "The sentence says the catalogue opens a database. It does not say which one, so the path is a guess." },
+					{ "op": "set", "line": "ts.find", "variants": null, "note": "The prompt says find now, so this name stops wandering. What a lookup gives when nothing is found is still a guess." },
+					{ "op": "insert", "after": "ts.find.end", "note": "Removing takes a SKU, so it carries its own copy of the check.", "lines": [
+						{ "id": "ts.remove.gap", "text": "" },
+						{ "id": "ts.remove", "text": "\tpublic remove(sku: string): Result<void> {", "from": ["about.repo"] },
+						{ "id": "ts.remove.sku", "text": "\t\tif (!/^[A-Z0-9]{8}$/.test(sku)) return { ok: false, error: 'InvalidProduct' }", "from": ["rule.a"] },
+						{ "id": "ts.remove.delete", "text": "\t\tthis.db.run('DELETE FROM products WHERE sku = ?', [sku])", "variants": { "group": "table", "texts": ["\t\tthis.db.run('DELETE FROM product WHERE sku = ?', [sku])", "\t\tthis.db.run('DELETE FROM catalogue WHERE sku = ?', [sku])"] } },
+						{ "id": "ts.remove.ok", "text": "\t\treturn { ok: true, value: undefined }" },
+						{ "id": "ts.remove.end", "text": "\t}" },
+						{ "id": "ts.all.gap", "text": "" },
+						{ "id": "ts.all", "text": "\tpublic all(): Product[] {", "marks": ["guess"], "from": ["about.repo"], "variants": { "group": "list", "texts": ["\tpublic list(): Product[] {", "\tpublic listAll(): Product[] {", "\tpublic getAll(): Product[] {"] } },
+						{ "id": "ts.all.select", "text": "\t\treturn this.db.all<Product>('SELECT sku, name, price FROM products')", "variants": { "group": "table", "texts": ["\t\treturn this.db.all<Product>('SELECT sku, name, price FROM product')", "\t\treturn this.db.all<Product>('SELECT sku, name, price FROM catalogue')"] } },
+						{ "id": "ts.all.end", "text": "\t}" }
+					] },
+					{ "op": "insert", "before": null, "note": "The shop hands the lookup on to the catalogue.", "lines": [
+						{ "id": "ts.shop.gap", "text": "" },
+						{ "id": "ts.shop", "text": "export class Shop {", "from": ["shop"] },
+						{ "id": "ts.shop.ctor", "text": "\tpublic constructor(private readonly catalogue: Catalogue) {}", "from": ["shop.about"] },
+						{ "id": "ts.shop.ctor.gap", "text": "" },
+						{ "id": "ts.shop.find", "text": "\tpublic findProduct(sku: string): Result<Product | undefined> {", "marks": ["guess"], "from": ["shop.about"], "variants": { "group": "shop-lookup", "texts": ["\tpublic lookUp(sku: string): Result<Product | undefined> {", "\tpublic product(sku: string): Result<Product | undefined> {", "\tpublic find(sku: string): Result<Product | undefined> {"] } },
+						{ "id": "ts.shop.find.call", "text": "\t\treturn this.catalogue.find(sku)", "from": ["shop.about"] },
+						{ "id": "ts.shop.find.end", "text": "\t}" },
+						{ "id": "ts.shop.end", "text": "}" }
+					] }
+				]
+			},
+			"next": ["operations"]
+		},
+		"operations": {
+			"name": "Name the operations",
+			"description": "The first structure: headers. Nothing new is asked for, so the code keeps its text, yet five guesses are settled and the names stop wandering. The headers and the first sentence now state what the implementor had made up: the names, what a lookup gives when nothing is found, how a rejection is reported and what the table is called.",
+			"diffs": {
+				"spec": [
+					{ "op": "set", "line": "class", "text": "class Catalogue", "note": "The component is a class, and its first sentence says what it is for." },
+					{ "op": "set", "line": "about", "text": "\t~ Keeps the products the shop sells in the products table." },
+					{ "op": "insert", "after": "rule.b", "note": "One header for each thing the prompt asked for.", "lines": [
+						{ "id": "about.gap", "text": "" },
+						{ "id": "add", "text": "\top add(product Product) -> void on fail InvalidProduct" },
+						{ "id": "add.gap", "text": "" },
+						{ "id": "find", "text": "\top find(sku string) -> Product? on fail InvalidProduct" },
+						{ "id": "remove.gap", "text": "" },
+						{ "id": "remove", "text": "\top remove(sku string) -> void on fail InvalidProduct" },
+						{ "id": "all.gap", "text": "" },
+						{ "id": "all", "text": "\top all() -> Product[]" }
+					] },
+					{ "op": "set", "line": "shop", "text": "class Shop", "note": "The shop repeats the contract of find by hand." },
+					{ "op": "insert", "after": "shop.about", "lines": [
+						{ "id": "shop.uses", "text": "\tuses: Catalogue" },
+						{ "id": "shop.gap", "text": "" },
+						{ "id": "shop.find", "text": "\top findProduct(sku string) -> Product? on fail InvalidProduct" },
+						{ "id": "shop.find.same", "text": "\t\t~ Returns what find of the catalogue returns for the same SKU." }
+					] },
+					{ "op": "insert", "before": null, "note": "The record and the error get names.", "lines": [
+						{ "id": "shop.end.gap", "text": "" },
+						{ "id": "product", "text": "struct Product" },
+						{ "id": "product.sku", "text": "\tsku string" },
+						{ "id": "product.name", "text": "\tname string" },
+						{ "id": "product.price", "text": "\tprice float" },
+						{ "id": "product.gap", "text": "" },
+						{ "id": "invalid", "text": "error InvalidProduct" },
+						{ "id": "invalid.prose", "text": "\t~ a value breaks a rule of the catalogue" }
+					] }
+				],
+				"code": [
+					{ "op": "set", "line": "ts.result", "marks": [], "from": ["invalid"], "note": "No text changes on this side, but five lines stop being guesses. The error and the result have a declaration now." },
+					{ "op": "set", "line": "ts.find", "marks": [], "from": ["find"], "note": "Product? says a lookup may find nothing." },
+					{ "op": "set", "line": "ts.all", "marks": [], "from": ["all"], "variants": null },
+					{ "op": "set", "line": "ts.shop.find", "marks": [], "from": ["shop.find"], "variants": null },
+					{ "op": "set", "line": "ts.add.insert", "variants": null, "note": "The statements stop wandering as well: the table has a name." },
+					{ "op": "set", "line": "ts.find.select", "variants": null },
+					{ "op": "set", "line": "ts.remove.delete", "variants": null },
+					{ "op": "set", "line": "ts.all.select", "variants": null }
+				],
+				"sql": [
+					{ "op": "set", "line": "sql.table", "marks": [], "variants": null, "note": "The first sentence names the table." }
+				]
+			},
+			"next": ["types"]
+		},
+		"types": {
+			"name": "Name the types",
+			"description": "Three types take over the rules about the data. Each constraint line feeds a check in the code and a column of the table, and a value is checked once, where it becomes a Sku, a ProductName or a Price. The upper limit of a price settles the guess about the column.",
+			"diffs": {
+				"spec": [
+					{ "op": "insert", "before": "product", "note": "Each rule becomes a constraint line of a named type.", "lines": [
+						{ "id": "sku", "text": "type Sku string" },
+						{ "id": "sku.length", "text": "\tlength 8" },
+						{ "id": "sku.regexp", "text": "\tregexp /^[A-Z0-9]+$/" },
+						{ "id": "sku.gap", "text": "" },
+						{ "id": "name", "text": "type ProductName string" },
+						{ "id": "name.nonempty", "text": "\tnonEmpty" },
+						{ "id": "name.maxlen", "text": "\tmaxLen 80" },
+						{ "id": "name.gap", "text": "" },
+						{ "id": "price", "text": "type Price float" },
+						{ "id": "price.nonneg", "text": "\tnonNegative" },
+						{ "id": "price.max", "text": "\tmax 99999.99" },
+						{ "id": "price.precision", "text": "\tprecision 2" },
+						{ "id": "price.gap", "text": "" }
+					] },
+					{ "op": "set", "line": "product.sku", "text": "\tsku Sku", "note": "The fields and the parameters use the names." },
+					{ "op": "set", "line": "product.name", "text": "\tname ProductName" },
+					{ "op": "set", "line": "product.price", "text": "\tprice Price" },
+					{ "op": "set", "line": "add", "text": "\top add(product Product) -> void" },
+					{ "op": "set", "line": "find", "text": "\top find(sku Sku) -> Product?" },
+					{ "op": "set", "line": "remove", "text": "\top remove(sku Sku) -> void" },
+					{ "op": "set", "line": "shop.find", "text": "\top findProduct(sku Sku) -> Product?" },
+					{ "op": "remove", "lines": ["rule.a", "rule.b"], "note": "The sentence about the rules goes: the types say the same, and say what it left open." },
+					{ "op": "remove", "lines": ["product.gap", "invalid", "invalid.prose"], "note": "An operation that takes a Sku cannot be handed a wrong one, so the error has nothing left to report." }
+				],
+				"code": [
+					{ "op": "remove", "lines": ["ts.result"] },
+					{ "op": "insert", "before": "ts.product", "note": "One type and one check for each named type.", "lines": [
+						{ "id": "ts.sku", "text": "export type Sku = string & { readonly brand: 'Sku' }", "from": ["sku"] },
+						{ "id": "ts.name", "text": "export type ProductName = string & { readonly brand: 'ProductName' }", "from": ["name"] },
+						{ "id": "ts.price", "text": "export type Price = number & { readonly brand: 'Price' }", "from": ["price"] },
+						{ "id": "ts.types.gap", "text": "" },
+						{ "id": "ts.parse.sku", "text": "export function parseSku(value: string): Sku {", "from": ["sku"] },
+						{ "id": "ts.parse.sku.check", "text": "\tif (!/^[A-Z0-9]{8}$/.test(value)) throw new RangeError('not a Sku')", "from": ["sku.length", "sku.regexp"] },
+						{ "id": "ts.parse.sku.return", "text": "\treturn value as Sku" },
+						{ "id": "ts.parse.sku.end", "text": "}" },
+						{ "id": "ts.parse.sku.gap", "text": "" },
+						{ "id": "ts.parse.name", "text": "export function parseProductName(value: string): ProductName {", "from": ["name"] },
+						{ "id": "ts.parse.name.check", "text": "\tif (value.length < 1 || value.length > 80) throw new RangeError('not a ProductName')", "from": ["name.nonempty", "name.maxlen"] },
+						{ "id": "ts.parse.name.return", "text": "\treturn value as ProductName" },
+						{ "id": "ts.parse.name.end", "text": "}" },
+						{ "id": "ts.parse.name.gap", "text": "" },
+						{ "id": "ts.parse.price", "text": "export function parsePrice(value: number): Price {", "from": ["price"] },
+						{ "id": "ts.parse.price.check", "text": "\tif (value < 0 || value > 99999.99 || Number(value.toFixed(2)) !== value) throw new RangeError('not a Price')", "from": ["price.nonneg", "price.max", "price.precision"] },
+						{ "id": "ts.parse.price.return", "text": "\treturn value as Price" },
+						{ "id": "ts.parse.price.end", "text": "}" },
+						{ "id": "ts.parse.price.gap", "text": "" }
+					] },
+					{ "op": "set", "line": "ts.product", "text": "export type Product = { sku: Sku; name: ProductName; price: Price }", "from": ["product", "product.sku", "product.name", "product.price"] },
+					{ "op": "set", "line": "ts.add", "text": "\tpublic add(product: Product): void {", "from": ["add"], "note": "The methods lose their own checks, the three copies of the SKU check among them." },
+					{ "op": "remove", "lines": ["ts.add.sku", "ts.add.name", "ts.add.price", "ts.add.ok"] },
+					{ "op": "set", "line": "ts.find", "text": "\tpublic find(sku: Sku): Product | undefined {", "from": ["find"] },
+					{ "op": "remove", "lines": ["ts.find.sku", "ts.find.ok"] },
+					{ "op": "set", "line": "ts.find.select", "text": "\t\treturn this.db.get<Product>('SELECT sku, name, price FROM products WHERE sku = ?', [sku])", "from": ["find"] },
+					{ "op": "set", "line": "ts.remove", "text": "\tpublic remove(sku: Sku): void {", "from": ["remove"] },
+					{ "op": "remove", "lines": ["ts.remove.sku", "ts.remove.ok"] },
+					{ "op": "set", "line": "ts.shop.find", "text": "\tpublic findProduct(sku: Sku): Product | undefined {", "from": ["shop.find"] }
+				],
+				"sql": [
+					{ "op": "set", "line": "sql.sku", "from": ["sku.length", "sku.regexp"] },
+					{ "op": "set", "line": "sql.name", "from": ["name.nonempty", "name.maxlen"] },
+					{ "op": "set", "line": "sql.price", "text": "\tprice NUMERIC(7,2) NOT NULL CHECK (price >= 0)", "marks": [], "from": ["price.nonneg", "price.max", "price.precision"], "note": "The largest price and its precision give the size of the column. It is no longer a guess." }
+				]
+			},
+			"next": ["managed"]
+		},
+		"managed": {
+			"name": "Make the connection managed",
+			"description": "The sentence said that the catalogue opens a connection. Nobody wrote that it has to be closed, and nothing in the code ever closed it: easy to leave out, and easy to take for obvious. One word says both. A managed tool is the catalogue's own to open and its own to close.",
+			"diffs": {
+				"spec": [
+					{ "op": "remove", "lines": ["about.db"], "note": "The sentence about opening goes." },
+					{ "op": "insert", "after": "about.gap", "note": "managed: the catalogue creates the connection and owes its release. The author did not have to remember the second half.", "lines": [
+						{ "id": "tool", "text": "\ttool db Database managed" },
+						{ "id": "tool.gap", "text": "" }
+					] },
+					{ "op": "insert", "before": null, "note": "The database client comes from outside the project, and the specification lists it.", "lines": [
+						{ "id": "external.gap", "text": "" },
+						{ "id": "external", "text": "external Database" },
+						{ "id": "external.about", "text": "\t~ the SQL client the project uses" }
+					] }
+				],
+				"code": [
+					{ "op": "set", "line": "ts.ctor", "from": ["tool"] },
+					{ "op": "insert", "after": "ts.ctor.gap", "note": "The release was missing all along. It follows from the one word.", "lines": [
+						{ "id": "ts.dispose", "text": "\tpublic [Symbol.dispose](): void {", "from": ["tool"] },
+						{ "id": "ts.dispose.close", "text": "\t\tthis.db.close()", "from": ["tool"] },
+						{ "id": "ts.dispose.end", "text": "\t}" },
+						{ "id": "ts.dispose.gap", "text": "" }
+					] }
+				]
+			},
+			"next": ["resource"]
+		},
+		"resource": {
+			"name": "Declare init and deinit",
+			"description": "The two ends of the catalogue's life get their declarations. init takes the path of the database, so the last guess goes, and deinit names the release that managed already asked for.",
+			"diffs": {
+				"spec": [
+					{ "op": "insert", "after": "tool.gap", "note": "The catalogue opens the database in init and closes it in deinit. The path comes from the caller.", "lines": [
+						{ "id": "init", "text": "\tinit(path string)" },
+						{ "id": "deinit", "text": "\tdeinit()" },
+						{ "id": "deinit.gap", "text": "" }
+					] }
+				],
+				"code": [
+					{ "op": "set", "line": "ts.ctor", "text": "\tprivate readonly db: Database", "marks": [], "from": ["tool"], "note": "The path is a parameter now, so nothing is guessed." },
+					{ "op": "insert", "after": "ts.ctor.gap", "lines": [
+						{ "id": "ts.init", "text": "\tpublic constructor(path: string) {", "from": ["init"] },
+						{ "id": "ts.init.open", "text": "\t\tthis.db = openDatabase(path)", "from": ["init", "tool"] },
+						{ "id": "ts.init.end", "text": "\t}" },
+						{ "id": "ts.init.gap", "text": "" }
+					] }
+				]
+			},
+			"next": ["tidy"]
+		},
+		"tidy": {
+			"name": "Tidy the specification",
+			"description": "The types and the record move to a file of their own. All the files of a directory are read as one specification, so nothing that follows from them moves.",
+			"diffs": {
+				"spec": [
+					{ "op": "remove", "lines": ["sku", "sku.length", "sku.regexp", "sku.gap", "name", "name.nonempty", "name.maxlen", "name.gap", "price", "price.nonneg", "price.max", "price.precision", "price.gap", "product", "product.sku", "product.name", "product.price", "external.gap"], "note": "The data leaves the file of the components." }
+				],
+				"types": [
+					{ "op": "insert", "after": null, "note": "It lands in types.hhhop, line for line. No import is needed, and the code stays as it is.", "lines": [
+						{ "id": "sku", "text": "type Sku string" },
+						{ "id": "sku.length", "text": "\tlength 8" },
+						{ "id": "sku.regexp", "text": "\tregexp /^[A-Z0-9]+$/" },
+						{ "id": "sku.gap", "text": "" },
+						{ "id": "name", "text": "type ProductName string" },
+						{ "id": "name.nonempty", "text": "\tnonEmpty" },
+						{ "id": "name.maxlen", "text": "\tmaxLen 80" },
+						{ "id": "name.gap", "text": "" },
+						{ "id": "price", "text": "type Price float" },
+						{ "id": "price.nonneg", "text": "\tnonNegative" },
+						{ "id": "price.max", "text": "\tmax 99999.99" },
+						{ "id": "price.precision", "text": "\tprecision 2" },
+						{ "id": "price.gap", "text": "" },
+						{ "id": "product", "text": "struct Product" },
+						{ "id": "product.sku", "text": "\tsku Sku" },
+						{ "id": "product.name", "text": "\tname ProductName" },
+						{ "id": "product.price", "text": "\tprice Price" }
+					] }
+				]
+			},
+			"next": ["pattern"]
+		},
+		"pattern": {
+			"name": "Adopt the pattern",
+			"description": "The sentence about a repository becomes a pattern in a file of its own, written once for every store the project will have. Two words in the header adopt it: add, find, remove and all claim its roles by their names.",
+			"diffs": {
+				"spec": [
+					{ "op": "set", "line": "class", "text": "class Catalogue follows Repository", "note": "The four operations are named like the roles of the pattern, so each of them claims its role." },
+					{ "op": "remove", "lines": ["about.repo"], "note": "The sentence goes." }
+				],
+				"patterns": [
+					{ "op": "insert", "after": null, "note": "The pattern is written once, for every store the project will have. Each member is a role with its intent.", "lines": [
+						{ "id": "pat", "text": "pattern Repository" },
+						{ "id": "pat.about", "text": "\t~ Keeps records of one kind and hands them out by key." },
+						{ "id": "pat.add", "text": "\top add<T>(record T) -> void" },
+						{ "id": "pat.add.about", "text": "\t\t~ stores a record" },
+						{ "id": "pat.find", "text": "\top find<T>(key string) -> T?" },
+						{ "id": "pat.find.about", "text": "\t\t~ returns the record with the key, if there is one" },
+						{ "id": "pat.remove", "text": "\top remove(key string) -> void" },
+						{ "id": "pat.remove.about", "text": "\t\t~ takes the record with the key out" },
+						{ "id": "pat.all", "text": "\top all<T>() -> T[]" },
+						{ "id": "pat.all.about", "text": "\t\t~ returns every record" }
+					] }
+				],
+				"code": [
+					{ "op": "insert", "before": "ts.class", "note": "Nothing else in the code changes: the pattern is for the reader.", "lines": [
+						{ "id": "ts.doc", "text": "/** A Repository of products. */", "from": ["class", "pat"] }
+					] }
+				]
+			},
+			"next": ["delegate"]
+		},
+		"delegate": {
+			"name": "Delegate the lookup",
+			"description": "The shop stops repeating the contract of find. One line carries its parameter, its result and whatever find gains later, and the code stays as it is.",
+			"diffs": {
+				"spec": [
+					{ "op": "set", "line": "shop.find", "text": "\top findProduct delegates Catalogue.find", "note": "The signature and the contract are those of Catalogue.find." },
+					{ "op": "remove", "lines": ["shop.find.same"], "note": "The sentence said what delegates says." },
+					{ "op": "remove", "lines": ["shop.uses"], "note": "A delegate counts as a dependency, so the uses line can go too." }
+				]
+			},
+			"next": ["format"]
+		},
+		"format": {
+			"name": "Format the price",
+			"description": "The UI shows prices and takes them from the user, so the project gains a small library that writes a price as text and reads one back. Both functions speak of a Price: the limits of the type hold here too, and nothing about them is repeated.",
+			"diffs": {
+				"spec": [
+					{ "op": "insert", "before": "external", "note": "A utility: pure functions and no instance. The example says what the text looks like.", "lines": [
+						{ "id": "fmt", "text": "utility PriceFormat" },
+						{ "id": "fmt.about", "text": "\t~ Turns a price into text for the UI." },
+						{ "id": "fmt.gap", "text": "" },
+						{ "id": "fmt.op", "text": "\top format(price Price) -> string" },
+						{ "id": "fmt.ex", "text": "\t\texample:" },
+						{ "id": "fmt.ex.1", "text": "\t\t\t~ format(12.5) -> '12.50'" },
+						{ "id": "fmt.read.gap", "text": "" },
+						{ "id": "fmt.read", "text": "\top read(text string) -> Price" },
+						{ "id": "fmt.read.about", "text": "\t\t~ the price a user typed, written the way format writes one" },
+						{ "id": "fmt.end.gap", "text": "" }
+					] }
+				],
+				"format": [
+					{ "op": "insert", "after": null, "note": "The library is a file with two functions.", "lines": [
+						{ "id": "tsf.import", "text": "import { parsePrice, type Price } from './catalogue.js'", "from": ["price"] },
+						{ "id": "tsf.import.gap", "text": "" },
+						{ "id": "tsf.format", "text": "export function format(price: Price): string {", "from": ["fmt.op"] },
+						{ "id": "tsf.body", "text": "\treturn price.toFixed(2)", "from": ["fmt.ex.1", "price"] },
+						{ "id": "tsf.end", "text": "}" },
+						{ "id": "tsf.read.gap", "text": "" },
+						{ "id": "tsf.read", "text": "export function read(text: string): Price {", "from": ["fmt.read"] },
+						{ "id": "tsf.read.body", "text": "\treturn parsePrice(Number(text))", "from": ["fmt.read", "fmt.read.about", "price"] },
+						{ "id": "tsf.read.end", "text": "}" }
+					] }
+				]
+			},
+			"next": ["cents"]
+		},
+		"cents": {
+			"name": "Count the price in cents",
+			"description": "A float is a poor way to keep money, so a price becomes a whole number of cents. The change is made in one type. The check, the column, the formatter and the reader of typed prices follow: four places in three files, and no operation is touched.",
+			"diffs": {
+				"types": [
+					{ "op": "set", "line": "price", "text": "type Price integer", "note": "The base of the type changes, and a sentence says what the number counts." },
+					{ "op": "insert", "after": "price", "lines": [
+						{ "id": "price.unit", "text": "\t~ the amount in cents" }
+					] },
+					{ "op": "set", "line": "price.max", "text": "\tmax 9999999" },
+					{ "op": "remove", "lines": ["price.precision"], "note": "A whole number has no decimal places to limit." }
+				],
+				"spec": [
+					{ "op": "set", "line": "fmt.ex.1", "text": "\t\t\t~ format(1250) -> '12.50'", "note": "The example of the formatter says the same price in the new way." }
+				],
+				"code": [
+					{ "op": "set", "line": "ts.parse.price.check", "text": "\tif (!Number.isInteger(value) || value < 0 || value > 9999999) throw new RangeError('not a Price')", "from": ["price", "price.nonneg", "price.max"], "note": "The check asks for a whole number." }
+				],
+				"format": [
+					{ "op": "set", "line": "tsf.body", "text": "\treturn (price / 100).toFixed(2)", "from": ["fmt.ex.1", "price", "price.unit"], "note": "The formatter divides, so the UI shows what it showed before." },
+					{ "op": "set", "line": "tsf.read.body", "text": "\treturn parsePrice(Math.round(Number(text) * 100))", "from": ["fmt.read", "fmt.read.about", "price", "price.unit"], "note": "And the reader multiplies. Nothing in the specification of read had to change." }
+				],
+				"sql": [
+					{ "op": "set", "line": "sql.price", "text": "\tprice INTEGER NOT NULL CHECK (price >= 0 AND price <= 9999999)", "from": ["price", "price.nonneg", "price.max"], "note": "And the column becomes an integer." }
+				]
+			},
+			"next": ["stock"]
+		},
+		"stock": {
+			"name": "Add a stock level",
+			"description": "What the structure pays back. A product gains a stock level: four lines in types.hhhop, and eleven lines follow in two files. The components need no change at all, and the lookup of the shop returns the new field because it delegates.",
+			"diffs": {
+				"types": [
+					{ "op": "insert", "before": "product", "note": "A new type with its limits.", "lines": [
+						{ "id": "stock", "text": "type Stock integer" },
+						{ "id": "stock.nonneg", "text": "\tnonNegative" },
+						{ "id": "stock.max", "text": "\tmax 9999" },
+						{ "id": "stock.gap", "text": "" }
+					] },
+					{ "op": "insert", "after": "product.price", "note": "And one field. The file of the components is not touched.", "lines": [
+						{ "id": "product.stock", "text": "\tstock Stock" }
+					] }
+				],
+				"code": [
+					{ "op": "insert", "after": "ts.price", "note": "The type and its check follow from the three lines of Stock.", "lines": [
+						{ "id": "ts.stock", "text": "export type Stock = number & { readonly brand: 'Stock' }", "from": ["stock"] }
+					] },
+					{ "op": "insert", "after": "ts.parse.price.gap", "lines": [
+						{ "id": "ts.parse.stock", "text": "export function parseStock(value: number): Stock {", "from": ["stock"] },
+						{ "id": "ts.parse.stock.check", "text": "\tif (!Number.isInteger(value) || value < 0 || value > 9999) throw new RangeError('not a Stock')", "from": ["stock", "stock.nonneg", "stock.max"] },
+						{ "id": "ts.parse.stock.return", "text": "\treturn value as Stock" },
+						{ "id": "ts.parse.stock.end", "text": "}" },
+						{ "id": "ts.parse.stock.gap", "text": "" }
+					] },
+					{ "op": "set", "line": "ts.product", "text": "export type Product = { sku: Sku; name: ProductName; price: Price; stock: Stock }", "from": ["product", "product.sku", "product.name", "product.price", "product.stock"], "note": "The field reaches the record and every statement that reads or writes a product." },
+					{ "op": "set", "line": "ts.add.insert", "text": "\t\tthis.db.run('INSERT INTO products (sku, name, price, stock) VALUES (?, ?, ?, ?)', [product.sku, product.name, product.price, product.stock])", "from": ["add", "product.stock"] },
+					{ "op": "set", "line": "ts.find.select", "text": "\t\treturn this.db.get<Product>('SELECT sku, name, price, stock FROM products WHERE sku = ?', [sku])", "from": ["find", "product.stock"] },
+					{ "op": "set", "line": "ts.all.select", "text": "\t\treturn this.db.all<Product>('SELECT sku, name, price, stock FROM products')", "from": ["all", "product.stock"] }
+				],
+				"sql": [
+					{ "op": "set", "line": "sql.price", "text": "\tprice INTEGER NOT NULL CHECK (price >= 0 AND price <= 9999999)," },
+					{ "op": "insert", "after": "sql.price", "note": "The column takes its type and its check from the same three lines.", "lines": [
+						{ "id": "sql.stock", "text": "\tstock SMALLINT NOT NULL CHECK (stock >= 0 AND stock <= 9999)", "from": ["product.stock", "stock", "stock.nonneg", "stock.max"] }
+					] }
+				]
+			},
+			"next": []
+		}
+	}
+}

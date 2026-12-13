@@ -6,7 +6,7 @@
  * states can share the lines they have in common.
  */
 
-import type { InsertOp, Line, NewLine, PaneState, PartialStep, PartRef, RemoveOp, Scenario, ScenarioIssue, SetOp } from './types.mjs';
+import type { InsertOp, Line, LineVariants, NewLine, PaneState, PartialStep, PartRef, RemoveOp, Scenario, ScenarioIssue, SetOp } from './types.mjs';
 
 /** Prefix of the ids generated for lines inserted without one; an id written in a scenario must not start with it. */
 export const GENERATED_ID_PREFIX = '~';
@@ -22,6 +22,11 @@ export class DiffError extends Error {
 		this.name = 'DiffError';
 		this.issue = { code, message, where };
 	}
+}
+
+/** Returns the field `variants` of a line that has `variants`, as a copy, and nothing for a line that has none. */
+function variantsField(variants: LineVariants | null | undefined): { variants?: LineVariants } {
+	return variants ? { variants: { group: variants.group, texts: [...variants.texts] } } : {};
 }
 
 /** What one application of a step works on: the step, the panes being built and the ids they hold. */
@@ -74,7 +79,10 @@ class Application {
 				if (op.note !== undefined) this.noted = { note: op.note, pane: pane.id, after };
 			});
 		}
-		if (Math.max(this.notes, 1) <= parts) this.checkOrigins();
+		if (Math.max(this.notes, 1) <= parts) {
+			this.checkOrigins();
+			this.checkVariants();
+		}
 		return { panes: this.panes, part: this.noted ? { number: Math.min(parts, this.notes), count: this.notes, ...this.noted } : undefined };
 	}
 
@@ -91,7 +99,7 @@ class Application {
 		const id = spec.id ?? `${GENERATED_ID_PREFIX}${this.stepId}/${this.pane.id}/${this.generated++}`;
 		if (this.ids.has(id)) throw new DiffError('duplicate-line', this.where, `a line "${id}" already exists`);
 		this.ids.add(id);
-		return { id, text: spec.text, marks: [...(spec.marks ?? [])], from: [...(spec.from ?? [])] };
+		return { id, text: spec.text, marks: [...(spec.marks ?? [])], from: [...(spec.from ?? [])], ...variantsField(spec.variants) };
 	}
 
 	/** Applies an `insert` and returns the id of the line a note about it stands under: the last line inserted. */
@@ -142,7 +150,10 @@ class Application {
 			if (line.text.indexOf(find, at + 1) !== -1) throw new DiffError('fragment-ambiguous', this.where, `the line "${op.line}" contains "${find}" more than once`);
 			text = line.text.slice(0, at) + op.replace.with + line.text.slice(at + find.length);
 		}
-		this.pane.lines[index] = { id: line.id, text, marks: op.marks ? [...op.marks] : line.marks, from: op.from ? [...op.from] : line.from };
+		// A new content leaves the old variants without a meaning, so they go unless the set gives new ones.
+		const retexted = op.text !== undefined || op.replace !== undefined;
+		const variants = op.variants !== undefined ? op.variants : retexted ? null : line.variants;
+		this.pane.lines[index] = { id: line.id, text, marks: op.marks ? [...op.marks] : line.marks, from: op.from ? [...op.from] : line.from, ...variantsField(variants) };
 		if (!this.pane.inserted.includes(line.id) && !this.pane.changed.includes(line.id)) this.pane.changed.push(line.id);
 		return op.line;
 	}
@@ -155,6 +166,22 @@ class Application {
 				if (missing !== undefined) {
 					throw new DiffError('dangling-origin', `steps.${this.stepId}`, `after this step the line "${line.text.trim()}" of the pane "${pane.id}" names the origin "${missing}", which no pane holds`);
 				}
+			}
+		}
+	}
+
+	/** Checks that the lines of every group of variants have the same number of texts after the step. */
+	private checkVariants(): void {
+		const sizes = new Map<string, number>();
+		for (const pane of this.panes) {
+			for (const line of pane.lines) {
+				if (!line.variants) continue;
+				const { group, texts } = line.variants;
+				const size = sizes.get(group) ?? texts.length;
+				if (size !== texts.length) {
+					throw new DiffError('uneven-variants', `steps.${this.stepId}`, `after this step the line "${line.text.trim()}" of the pane "${pane.id}" has ${texts.length} variants in the group "${group}", where another line has ${size}`);
+				}
+				sizes.set(group, size);
 			}
 		}
 	}

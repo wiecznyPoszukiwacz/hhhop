@@ -1,6 +1,6 @@
 {
 	"name": "@hhhop/demo",
-	"version": "0.8.0",
+	"version": "0.9.0",
 	"description": "Presentation engine for hhhop demos: loads a scenario from JSON and plays it in the browser as panes whose content is built by the diffs of the steps taken. Browser-safe core, zero runtime dependencies.",
 	"type": "module",
 	"main": "dist/src/index.mjs",

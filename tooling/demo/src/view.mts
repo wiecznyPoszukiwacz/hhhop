@@ -68,6 +68,7 @@
  * invisible, marked `demo-ghost`.
  */
 
+import { driftedText, driftGroups, driftPause, nextTurn } from './drift.mjs';
 import { loadScenario } from './load.mjs';
 import { linkMap } from './links.mjs';
 import { Player } from './player.mjs';
@@ -269,6 +270,14 @@ export class PresentationView {
 	private pinned: string | undefined;
 	/** Id of the line whose links are shown at the moment. */
 	private traced: string | undefined;
+	/** The position each group of variants shows, keyed by group; a group without an entry shows the lines' own content. */
+	private readonly positions = new Map<string, number>();
+	/** The timer of the next turn of the variants, while it runs. */
+	private drifting: number | undefined;
+	/** The text effect of a turn of the variants, while it plays. */
+	private turnEffect: Reveal | undefined;
+	/** Ids of the lines the turn that is playing changes. */
+	private turnLines: string[] = [];
 
 	/** Builds the presentation of `scenario` in `root`, replacing the root's content, and shows the start step. */
 	public constructor(root: HTMLElement, scenario: Scenario, options: ViewOptions = {}) {
@@ -416,6 +425,7 @@ export class PresentationView {
 		this.redraw(state.panes, false, false, false);
 		root.replaceChildren(this.frame);
 		if (options.focus === true && document.activeElement === document.body) this.frame.focus({ preventScroll: true });
+		this.drift();
 	}
 
 	/** Sets the pace of what the moves to come show (see `ViewOptions.speed`); what is on its way keeps its pace. */
@@ -431,7 +441,12 @@ export class PresentationView {
 	 */
 	public setMotion(motion: boolean | undefined): void {
 		this.motion = motion;
-		if (!this.animated()) this.finish();
+		if (this.animated()) {
+			this.drift();
+			return;
+		}
+		this.finish();
+		this.still();
 	}
 
 	/** Tells whether moves are shown in motion at the moment, and marks the presentation `data-motion` to say so. */
@@ -493,6 +508,7 @@ export class PresentationView {
 		}
 		// With a note to come, the focus waits for its buttons.
 		if (!part) this.refocus();
+		this.drift();
 	}
 
 	/**
@@ -633,6 +649,83 @@ export class PresentationView {
 		window.clearTimeout(this.pausing);
 		this.pausing = undefined;
 		for (const side of this.frame.querySelectorAll('.is-working')) side.classList.remove('is-working');
+		this.rest();
+	}
+
+	/** Returns the content the line `line` shows: its own, or the variant its group is at. */
+	private textOf(line: Line): string {
+		return driftedText(line, this.positions.get(line.variants?.group ?? '') ?? 0);
+	}
+
+	/** Waits for the next turn of the variants; a wait in progress starts anew. Without motion, and in a state without variants, there is nothing to wait for. */
+	private drift(): void {
+		window.clearTimeout(this.drifting);
+		this.drifting = undefined;
+		if (!this.animated() || driftGroups(this.player.state.panes).size === 0) return;
+		this.drifting = window.setTimeout(() => {
+			this.drifting = undefined;
+			this.turnOver();
+		}, driftPause(Math.random) / this.speed);
+	}
+
+	/**
+	 * Makes a turn of the variants: the lines of one group, picked at
+	 * random, settle into another of their contents, all at once, and
+	 * the wait for the next turn begins. While a move is still shown,
+	 * and while the page is hidden, the turn is put off; a presentation
+	 * taken out of the page makes no more turns.
+	 */
+	private turnOver(): void {
+		if (!this.frame.isConnected) return;
+		const panes = this.player.state.panes;
+		const busy = this.playing || this.effect !== undefined || this.turnEffect !== undefined || document.hidden;
+		const turn = busy ? undefined : nextTurn(driftGroups(panes), this.positions, Math.random);
+		if (!turn) {
+			this.drift();
+			return;
+		}
+		this.positions.set(turn.group, turn.position);
+		const items: RevealItem[] = [];
+		for (const line of panes.flatMap((pane) => pane.lines)) {
+			if (line.variants?.group !== turn.group || !this.lineNodes.has(line.id)) continue;
+			const to = this.textOf(line);
+			items.push({ id: line.id, from: this.texts.get(line.id) ?? '', to });
+			this.texts.set(line.id, to);
+		}
+		this.turnLines = items.map((item) => item.id);
+		const effect = new Reveal('scramble', items, (id, segments) => this.show(id, segments), () => undefined, () => {
+			if (this.turnEffect !== effect) return;
+			this.turnEffect = undefined;
+			this.turnLines = [];
+			this.drift();
+		}, this.speed);
+		this.turnEffect = effect;
+		effect.start();
+	}
+
+	/** Stops the drift of the variants: the wait for the next turn, and a turn that is playing, whose lines show at once what they were turning to. */
+	private rest(): void {
+		window.clearTimeout(this.drifting);
+		this.drifting = undefined;
+		this.turnEffect?.stop();
+		this.turnEffect = undefined;
+		for (const id of this.turnLines) {
+			const node = this.lineNodes.get(id);
+			if (node) node.textContent = this.texts.get(id) ?? '';
+		}
+		this.turnLines = [];
+	}
+
+	/** Ends the drift of the variants: no turn is waited for, and every line shows its own content again. */
+	private still(): void {
+		this.rest();
+		this.positions.clear();
+		for (const line of this.player.state.panes.flatMap((pane) => pane.lines)) {
+			const node = this.lineNodes.get(line.id);
+			if (!line.variants || !node || this.texts.get(line.id) === line.text) continue;
+			node.textContent = line.text;
+			this.texts.set(line.id, line.text);
+		}
 	}
 
 	/** Tells whether `pane` differs from what its element shows: in its lines or in their content. */
@@ -641,7 +734,7 @@ export class PresentationView {
 			const id = node instanceof HTMLElement && !node.classList.contains('is-removed') ? node.dataset['line'] : undefined;
 			return id === undefined ? [] : [id];
 		});
-		return shown.length !== pane.lines.length || pane.lines.some((line, index) => shown[index] !== line.id || this.texts.get(line.id) !== line.text);
+		return shown.length !== pane.lines.length || pane.lines.some((line, index) => shown[index] !== line.id || this.texts.get(line.id) !== this.textOf(line));
 	}
 
 	/**
@@ -924,8 +1017,9 @@ export class PresentationView {
 		body.replaceChildren(...going(''), ...pane.lines.flatMap((line) => {
 			const node = this.renderLine(line, pane, showChanges);
 			const from = before.get(line.id) ?? '';
-			if (animated && from !== line.text) items.push({ id: line.id, from, to: line.text });
-			this.texts.set(line.id, line.text);
+			const text = this.textOf(line);
+			if (animated && from !== text) items.push({ id: line.id, from, to: text });
+			this.texts.set(line.id, text);
 			return [node, ...going(line.id)];
 		}));
 		const marked = body.querySelector('.is-inserted, .is-changed, .is-removed');
@@ -986,7 +1080,7 @@ export class PresentationView {
 
 	/** Builds the element of one line; `showChanges` tells whether to mark what the last step did. */
 	private renderLine(line: Line, pane: PaneState, showChanges: boolean): HTMLElement {
-		const node = element('div', 'demo-line', line.text);
+		const node = element('div', 'demo-line', this.textOf(line));
 		node.dataset['line'] = line.id;
 		if (line.marks.length > 0) node.dataset['marks'] = line.marks.join(' ');
 		const hints = line.marks.flatMap((mark) => this.markLabels.get(mark) ?? []);

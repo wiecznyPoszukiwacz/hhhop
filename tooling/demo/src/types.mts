@@ -129,6 +129,12 @@ export interface SetOp {
 	marks?: string[];
 	/** New origins of the line. */
 	from?: string[];
+	/**
+	 * New variants of the line; `null` takes them away. Without the
+	 * field a set that gives the line a new content takes them away
+	 * too, and any other set leaves them.
+	 */
+	variants?: LineVariants | null;
 	/** What a tutorial says about the change; it stands under the line. */
 	note?: string;
 }
@@ -146,6 +152,31 @@ export interface TextReplacement {
 
 /** A line to insert: bare content, or content with an id, marks and origins. */
 export type NewLine = string | LineSpec;
+
+/**
+ * The other contents a line may come out with while nothing in the
+ * source settles it, e.g. another name of a method. The engine carries
+ * them and does not choose among them: a view may show them in turn.
+ */
+export interface LineVariants {
+	/**
+	 * Name of the group the line varies with. The lines of one group
+	 * change together, each to its text of the same position, so a name
+	 * stays the same wherever it stands. All lines of a group have the
+	 * same number of texts.
+	 */
+	group: string;
+	/** The alternative contents of the line, at least one; the content the line has is not among them. */
+	texts: string[];
+}
+
+/** One turn of the variants: a group and the position its lines move to. */
+export interface DriftTurn {
+	/** Name of the group. */
+	group: string;
+	/** The position the lines of the group take: at 0 a line shows its own content, at `n` its variant number `n`, counted from 1. */
+	position: number;
+}
 
 /** A line to insert, with its optional attributes. */
 export interface LineSpec {
@@ -165,6 +196,8 @@ export interface LineSpec {
 	marks?: string[];
 	/** Ids of the lines this line was made from, usually in another pane. */
 	from?: string[];
+	/** The other contents the line may come out with. */
+	variants?: LineVariants;
 }
 
 /** A line of a pane in a computed state. */
@@ -177,6 +210,8 @@ export interface Line {
 	marks: string[];
 	/** Ids of the lines this line was made from. */
 	from: string[];
+	/** The other contents the line may come out with; absent for a line that is settled. */
+	variants?: LineVariants;
 }
 
 /** Content of one pane in a computed state, with what the last step did to it. */

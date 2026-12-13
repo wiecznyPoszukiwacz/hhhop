@@ -5,6 +5,7 @@
 		{ "id": "files", "title": "A cart in several files", "src": "files.json" },
 		{ "id": "removal", "title": "Taking a limit back", "src": "removal.json" },
 		{ "id": "workshop", "title": "A workshop with a waiting list", "src": "workshop.json" },
-		{ "id": "order", "title": "An order with states and events", "src": "order.json" }
+		{ "id": "order", "title": "An order with states and events", "src": "order.json" },
+		{ "id": "catalogue", "title": "A product catalogue with a database", "src": "catalogue.json" }
 	]
 }
