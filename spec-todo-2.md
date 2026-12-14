@@ -489,3 +489,120 @@ Grupa D — przykłady, niższy priorytet:
   wbrew §5.12; `Millis` tam, gdzie §4 ma dziś `duration`; `fn tokens`
   („internal use") wołane z zewnątrz; `case toolUse as use` wiąże słowo
   kroku `use`.
+
+Luki wykryte 2026-12-13 przy pisaniu Hop by Hop (`spec/hop-by-hop/`):
+
+- [ ] **`idempotency` bez definicji** (§12.2). Lista nazwanych gwarancji
+  wymienia sześć słów; pięć z nich (`purity`, `read-only`, `semi-purity`,
+  `cancellation`, `atomicity`) ma akapit „`X` means …", a `idempotency`
+  występuje tylko w przykładzie składni (`guarantees idempotency:` z prozą
+  „no-op if item is not in cart"). Czytelnik nie dowie się ze spec, co
+  implementacja obiecuje: ten sam stan po powtórzonym wywołaniu, ten sam
+  wynik, czy jedno i drugie; ani względem czego liczy się „to samo
+  wywołanie" (argumenty, klucz idempotencji). Do rozstrzygnięcia: akapit
+  definicji w §12.2 i ewentualny stosunek do `effects:` (§12.3).
+- [ ] **Adres §11.2 przy typie zwrotnym nagłówka** (§3.3). Akapit o prozie
+  kończącej linię wymienia „a header's return type (§11.2)", a kształt
+  nagłówka z typem zwrotnym opisuje §11.1; §11.2 to formy parametrów
+  i o typie zwrotnym mówi tylko końcowa uwaga o `-> void`. Do
+  rozstrzygnięcia: poprawić adres na §11.1 albo zostawić, jeśli chodziło
+  właśnie o tę uwagę.
+- [ ] **Przykład `type R IMPL | null`** (§3.6). Zdanie „Placeholders compose
+  with unions" pokazuje typ z `| null`, a §5.8 każe nie pisać `| null` ani
+  `| undefined` w typach — nieobecność zapisuje się przez `?`. Do
+  rozstrzygnięcia: inny przykład unii (np. `type R IMPL | string`) albo
+  `type R IMPL?`, jeśli intencją była opcjonalność.
+
+Luki wykryte 2026-12-14 przy pisaniu hopa 9 (`spec/hop-by-hop/`):
+
+- [ ] **Proza po `throw X`** (§6.3, §13, Appendix A). Przykład `fn tryToStore`
+  ma w `should:` linię `throw ConnectionError when can't connect to cart db`,
+  a Appendix A linię `throw ConnectionError when storage is unreachable`.
+  Tabela §13 zna tylko `throw X`; prozę kończącą krok dopuszcza wprost
+  jedynie wiersz `use <component>` (`use Logger ~ for the audit trail`),
+  i to z tyldą. Nie wiadomo, czy taka linia to formalny `throw X` z dopisaną
+  prozą (wtedy `ConnectionError` wchodzi do efektywnej listy wyjątków, §6.2),
+  czy cała jest prozą (wtedy nie wchodzi). Do rozstrzygnięcia: reguła prozy
+  po frazie kroku dla wszystkich fraz albo przepisanie obu przykładów na
+  `if ~ can't connect to cart db -> throw ConnectionError`. Stan wiedzy:
+  spec przeszukana po słowie „trailing", nie przeczytana w całości pod tym
+  kątem.
+- [ ] **Adres §6.2 przy katalogu błędów** (§12.7). Zdanie „Declared-effect
+  lists tying an operation to the error catalog (§6.2) and the event catalog
+  (§7)" odsyła do sekcji o rzucaniu, a katalog błędów wprowadza §6.1
+  („There is a single catalog of errors"). Do rozstrzygnięcia: poprawić adres
+  na §6.1 albo zostawić, jeśli chodziło o znaczenie `throws:`.
+- [ ] **Do rozważenia: znieść opcjonalność tyldy** (§3.3, §13). Pomysł
+  użytkownika z 2026-12-14, bez podanego uzasadnienia. Dziś tylda jest
+  opcjonalna, „when the linter has no doubt the line is prose" (§3.3), a §13
+  mówi, że w ciele wszystko poza frazami formalnymi jest prozą „with optional
+  `~`". Pytanie: czy każda linia prozy ma się zaczynać od `~`. Poniższe
+  punkty to ocena asystenta, nie stanowisko użytkownika. Za: znika zależność
+  od tego, w co linter „nie wątpi", czyli kryterium, którego spec nie
+  definiuje; granica między frazą formalną a prozą staje się widoczna
+  w tekście, co rozstrzyga przypadki takie jak proza po `throw X` powyżej
+  i „warunek formalny" z `spec-todo.md`; literówka we frazie formalnej
+  przestaje po cichu zamieniać się w prozę. Przeciw: więcej znaków w każdym
+  ciele (Appendix A pisze kroki prozą bez tyldy, np. `increase amount in
+  cart`), a argument użytkownika z rozmowy o markdownie brzmiał, że każdy
+  znak bez treści kontraktu obniża czytelność. Do ustalenia przy okazji:
+  zakres (tylko linie prozy czy także proza w miejscu warunku i argumentu,
+  §3.3 „Inline prose and its end") oraz los prozy kończącej linię
+  deklaracji, która już dziś wymaga tyldy.
+
+Luki wykryte 2026-12-14 przy pisaniu hopów 11–27 (`spec/hop-by-hop/`):
+
+- [ ] **`emits:` jako sekcja poziomu komponentu** (§8, §12.7). Akapit
+  o `continued` wymienia `emits:` wśród „component-level list sections
+  (`uses:`, `emits:`, `listens:`, `invariants:`)", a §12.7 opisuje `emits:`
+  wyłącznie pod operacją i żadna sekcja nie mówi, co znaczyłoby `emits:`
+  pod nagłówkiem komponentu. Do rozstrzygnięcia: usunąć `emits:` z tej
+  listy albo dopisać w §12.7 znaczenie formy komponentowej.
+- [ ] **Ostrzeżenie o jednej gałęzi `in parallel`** (§14.1, §18). Tabela
+  ostrzeżeń ma wiersz „`in parallel` block with a single branch" z adresem
+  §14.1, ale §14.1 tej reguły nie zawiera — istnieje tylko w lustrze.
+  Do rozstrzygnięcia: dopisać zdanie w §14.1 albo usunąć wiersz.
+- [ ] **Miejsce uwagi o błędnym przykładzie** (§11.3). Cytat „Invalid
+  example — the snippet above is otherwise erroneous: the types `bar` and
+  `baz` are not declared" stoi na końcu sekcji, pod przykładem
+  `op name() -> string` / `op name(str string) -> self`, a dotyczy
+  pierwszego przykładu (`fn foo() -> bar`). Hop 17.1 stawia uwagę pod
+  właściwym przykładem; w źródle warto zrobić to samo.
+
+Z rozmowy o zasadności hhhop (2026-12-14):
+
+- [x] (2026-12-14) **Odrzucone przez użytkownika: połączenie hhhop
+  z markdownem.** Pomysł wyszedł od użytkownika: pozwolić, żeby dokumenty
+  hhhop i markdown mogły się przenikać. Rozważone trzy kształty:
+  (a) *hhhop w markdownie*: plik `.md` jako gospodarz, kontrakt w blokach
+  kodu z tagiem `hhhop`, wokół zwykły tekst; korpus (§2) czytałby takie
+  bloki obok plików `.hhhop`;
+  (b) *markdown w hhhop*: formatowanie markdown wewnątrz linii `~` (§3.3)
+  i notatek `ref` (§5.7), czyli sprawa wyświetlania, nie języka;
+  (c) *jeden zlany format*: nagłówki markdown i wiersze kontraktu na tym
+  samym poziomie.
+  Asystent rekomendował (a) i odradzał (c). Użytkownik odrzucił pomysł
+  w całości i powodu nie podał; poniższe argumenty pochodzą z rozmowy i są
+  oceną asystenta, nie uzasadnieniem decyzji.
+  Za (a): granica między tym, co wiąże (blok), a narracją (tekst wokół)
+  zostaje ostra; uzasadnienia biznesowe i kontekst dostają miejsce poza
+  liniami `~`; język się nie zmienia, zmienia się tylko definicja korpusu
+  w §2; układ pasuje do roli hhhop jako formatu warstwy kontraktu wewnątrz
+  `design.md` z narzędzi typu Spec Kit i Kiro; plik wyświetla się wszędzie.
+  Koszty (a): status tekstu poza blokami wymagałby reguły (propozycja: jak
+  komentarz z §3.2, bez treści kontraktu), a autorzy i tak mogliby pisać tam
+  wymagania niewidoczne dla narzędzi; hhhop sam używa potrójnych grawisów
+  (§3.4), więc blok z fragmentem języka referencyjnego trzeba by otaczać
+  czterema; słownik `param`, notatki `ref` i `additions:` rozstrzygają się
+  po plikach (§2), więc trzeba by ustalić, że bloki jednego `.md` tworzą
+  jeden plik; narracja rozrzedza dokument i utrudnia skanowanie wzrokiem,
+  co stoi w sprzeczności z argumentem użytkownika z tej samej rozmowy, że
+  każdy znak bez treści kontraktu obniża czytelność.
+  Przeciw (c): kolizje składni (`#` to etykieta w hhhop i nagłówek
+  w markdownie, `-` zaczyna listę, a `->` należy do kroków); opcjonalna
+  tylda (§3.3) przestaje wystarczać do odróżnienia prozy kontraktu od
+  akapitu; znika odpowiedź na pytanie, co w dokumencie wiąże.
+  Stan po decyzji: korpus to nadal wyłącznie pliki `.hhhop` (§2). Proza
+  kontraktu stoi w liniach `~`, dłuższe objaśnienia w notatkach `ref`,
+  uwagi autora w komentarzach `//`. Nie proponować ponownie, chyba że
+  użytkownik sam wróci do tematu.

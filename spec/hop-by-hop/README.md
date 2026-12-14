@@ -14,8 +14,9 @@ as `§14.3` names hop 14, section 3, and `§R3` names part 3 of the reference.
 A section may point ahead to a later one: such a pointer opens with
 **Ahead:** and says what is still to come.
 
-This form is under construction. A hop listed below without a link is not
-written yet.
+All 27 hops are written. The parts of the reference are written as well, as
+the files `R1-…` to `R7-…` of this directory; the list at the end names them
+and does not link to them yet.
 
 ## Stage I — A first contract
 
@@ -35,42 +36,42 @@ errors.
 - [Hop 6 — Parameters and results](06-parameters-and-results.md)
 - [Hop 7 — The contract of an operation](07-the-contract-of-an-operation.md)
 - [Hop 8 — The body](08-the-body.md)
-- Hop 9 — Errors: throwing and returning
-- Hop 10 — Handling a callee's errors
+- [Hop 9 — Errors: throwing and returning](09-errors-throwing-and-returning.md)
+- [Hop 10 — Handling a callee's errors](10-handling-a-callees-errors.md)
 
 ## Stage III — A system of components
 
 After it: dependencies, lifecycle, purity, ownership of values, inheritance,
 patterns.
 
-- Hop 11 — Dependencies
-- Hop 12 — Lifecycle, tools and parts
-- Hop 13 — Effects and purity
-- Hop 14 — Who owns a value
-- Hop 15 — Inheritance and interfaces
-- Hop 16 — Patterns
-- Hop 17 — More on operations
+- [Hop 11 — Dependencies](11-dependencies.md)
+- [Hop 12 — Lifecycle, tools and parts](12-lifecycle-tools-and-parts.md)
+- [Hop 13 — Effects and purity](13-effects-and-purity.md)
+- [Hop 14 — Who owns a value](14-who-owns-a-value.md)
+- [Hop 15 — Inheritance and interfaces](15-inheritance-and-interfaces.md)
+- [Hop 16 — Patterns](16-patterns.md)
+- [Hop 17 — More on operations](17-more-on-operations.md)
 
 ## Stage IV — Time, events, state
 
 After it: asynchrony, streams, concurrency, events, state machines.
 
-- Hop 18 — Asynchrony
-- Hop 19 — Streams
-- Hop 20 — Cancellation, atomicity, concurrency
-- Hop 21 — Events
-- Hop 22 — State machines and protocols
+- [Hop 18 — Asynchrony](18-asynchrony.md)
+- [Hop 19 — Streams](19-streams.md)
+- [Hop 20 — Cancellation, atomicity, concurrency](20-cancellation-atomicity-concurrency.md)
+- [Hop 21 — Events](21-events.md)
+- [Hop 22 — State machines and protocols](22-state-machines-and-protocols.md)
 
 ## Stage V — Advanced types and large corpora
 
 After it: unions, variants, type parameters, `api`, organising and evolving
 a corpus.
 
-- Hop 23 — Advanced types
-- Hop 24 — Remote surfaces: `api`
-- Hop 25 — The vocabulary of a corpus
-- Hop 26 — Large corpora
-- Hop 27 — A spec that changes
+- [Hop 23 — Advanced types](23-advanced-types.md)
+- [Hop 24 — Remote surfaces: `api`](24-remote-surfaces-api.md)
+- [Hop 25 — The vocabulary of a corpus](25-the-vocabulary-of-a-corpus.md)
+- [Hop 26 — Large corpora](26-large-corpora.md)
+- [Hop 27 — A spec that changes](27-a-spec-that-changes.md)
 
 ## Reference
 

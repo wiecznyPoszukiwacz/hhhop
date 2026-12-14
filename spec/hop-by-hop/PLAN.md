@@ -129,7 +129,7 @@ Po nim: typy, parametry, sekcje kontraktu, ciało operacji, błędy. Ok. 770 lin
 Po nim: zależności, cykl życia, czystość, własność wartości, dziedziczenie, wzorce. Ok. 660 linii.
 
 **Hop 11 — Dependencies**
-- 11.1 `uses:` and `call` — suma zależności; `uses: none`; ostrzeżenie o pustej liście (§8.2, §12)
+- 11.1 `uses:` and `call` — suma zależności; `uses: none`; ostrzeżenie o pustej liście (§8.2)
 - 11.2 `use <component>` — krok bez wskazania metody (§13)
 - 11.3 Outside sources — `external`, `stdlib`; skala źródeł (§8)
 - 11.4 The application: `app` — korzeń grafu, co najwyżej jedna (§8)
@@ -138,7 +138,7 @@ Po nim: zależności, cykl życia, czystość, własność wartości, dziedzicze
 - 12.1 `init` and `deinit` (§10)
 - 12.2 `tool` and `part` — wykonawca spoza domeny a część domenowa (§9)
 - 12.3 Ownership — `supplied`, `managed` (§9)
-- 12.4 Accessors — `get()`, `set(value)` (§9.1)
+- 12.4 Accessors — `get()`, `set(value)` (§9.1, §9)
 
 **Hop 13 — Effects and purity**
 - 13.1 The purity ladder — `purity`, `read-only`, `semi-purity`; co najwyżej jeden szczebel (§12.2)
@@ -163,7 +163,7 @@ Po nim: zależności, cykl życia, czystość, własność wartości, dziedzicze
 **Hop 16 — Patterns**
 - 16.1 `pattern` and its roles (§8)
 - 16.2 Adopting a pattern: `follows` — kilka wzorców; kolejność z innymi relacjami; `Self` w roli (§15.1, §5.9)
-- 16.3 Claiming a role — przez nazwę, `follows <role>`, `Pattern.role`; miejsce w deklaracji (§15.4, §9, §11.1)
+- 16.3 Claiming a role — przez nazwę, `follows <role>`, `Pattern.role`; miejsce w deklaracji (§15.4, §8, §9, §11.1)
 - 16.4 Pattern or interface? (§8)
 
 **Hop 17 — More on operations**
@@ -213,17 +213,17 @@ Po nim: asynchronia, strumienie, współbieżność, zdarzenia, maszyny stanów.
 Po nim: unie, warianty, parametry typu, `api`, organizacja i ewolucja korpusu. Ok. 460 linii.
 
 **Hop 23 — Advanced types**
-- 23.1 Union types: `|` (§5.2)
+- 23.1 Union types: `|` (§5.2, §3.6)
 - 23.2 Closed alternatives: `variant` (§5.12)
 - 23.3 Branching on a case — `match <x>`, `case <name> as <x>`, `else`; także na `enum` (§5.12, §13)
-- 23.4 Type parameters — `<>` po nazwie deklaracji albo operacji (§5.10)
+- 23.4 Type parameters — `<>` po nazwie deklaracji albo operacji (§5.10, §11.1)
 - 23.5 The spec-level map: `Dict<K, V>` — ostrzeżenie dla `Map` i `Record` (§4)
 - 23.6 Function types and other bases — zachłanność typu funkcyjnego; dowolna baza `type` (§4, §5.1)
 - 23.7 Sensitive values: `secret` (§5.1)
 
 **Hop 24 — Remote surfaces: `api`**
 - 24.1 The six restrictions — typy serializowalne; bez `throw`, `deferred`, `view`, `-> self`, `&`, `kept` (§8.1)
-- 24.2 What still works — `stream`, `variant`, typ-placeholder, delegacja, `in parallel` (§8.1, §11.6, §5.12, §3.6, §11.5, §14.1)
+- 24.2 What still works — `stream`, `variant`, typ-placeholder, delegacja, `in parallel` (§11.6, §5.12, §3.6, §11.5, §14.1)
 
 **Hop 25 — The vocabulary of a corpus**
 - 25.1 `param` scopes — komponent → plik → korpus (§5.6)
@@ -233,7 +233,7 @@ Po nim: unie, warianty, parametry typu, `api`, organizacja i ewolucja korpusu. O
 **Hop 26 — Large corpora**
 - 26.1 Files and the main file — plik jako jednostka w trzech miejscach; plik główny, `main.hhhop` (§2)
 - 26.2 A component across files: `continued` (§8)
-- 26.3 The public surface: `visibility:` — `public`, `internal`; domknięcie powierzchni (§12.12)
+- 26.3 The public surface: `visibility:` — `public`, `internal`; domknięcie powierzchni (§12.12, §9)
 
 **Hop 27 — A spec that changes**
 - 27.1 `stage:` — `planned`, `experimental` (§12.14)
