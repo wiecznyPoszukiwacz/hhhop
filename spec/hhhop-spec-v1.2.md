@@ -288,6 +288,51 @@ in effect, all TypeScript types are available: `Map<K, V>`, `Array<T>`,
 As a corpus-wide directive, `reference lang` lives in the corpus's main
 file (§2).
 
+**Python as the reference language.** `reference lang Python` lets a
+corpus be written in Python's type vocabulary and notation. Each
+spelling below is another way to write the common form beside it: the
+two mean the same and may be mixed, and tooling reads both into one
+model.
+
+| Python | Common form |
+|---|---|
+| `None` | `void` |
+| `int`, `str` | `integer`, `string` |
+| `float`, `bool`, `bytes` | the same words |
+| `datetime`, `timedelta` | `instant`, `duration` |
+| `list[T]` | `T[]` |
+| `T \| None` | `T?` (§5.8) |
+| `dict[K, V]` | `Dict<K, V>` |
+| `Callable[[A, B], R]` | `fn(A, B) -> R` |
+| `set[T]`, `tuple[A, B]`, `Any`, `Never` | Python's own; no common form |
+
+Generics take brackets throughout: an instance (`Page[Item]`) and the
+type parameters a declaration binds (§5.10) — `struct Page[T]`,
+`op map[T, U](…)`. `A | B | None` is the optional of the union `A | B`.
+Under any other reference language these spellings mean nothing
+special: `list[Item]` is not a type expression there, and `None` is an
+undeclared name.
+
+The same directive admits five of Python's words where hhhop has one of
+its own. Each stands for exactly the hhhop word beside it, and hhhop's
+word stays valid:
+
+| Python | hhhop | Where |
+|---|---|---|
+| `raise X` | `throw X` | a step (§6.2, §13) |
+| `raises:` | `throws:` | a section (§6.2) |
+| `-> async T` | `-> deferred T` | a return type (§14) |
+| `for <x> in <xs>` | `iterate over <xs> as <x>` | a step (§13); `in parallel` follows as usual |
+| `True`, `False` | `true`, `false` | a literal |
+
+Nothing else of the language changes its spelling: declarators, section
+names and the remaining step phrases are hhhop's under every reference
+language. A corpus is easier to read when it keeps to one spelling of
+each pair.
+
+A `reference lang` value tooling has no vocabulary for is a **warning**
+(§18); the default vocabulary then applies.
+
 **Common types.** Regardless of the reference language, the following are always
 valid: `bool`, `integer`, `float`, `string`, `bytes`, `instant`,
 `duration`, `void`, `Array<T>`, `T[]`, `fn() -> void` (function types,
@@ -336,6 +381,11 @@ Type names start with a **capital letter**; parameter and property names start
 with a lowercase one (constants stay SCREAMING_CASE, §5.5). This is normative —
 a bare word's case immediately tells type from name, for the reader and for
 tooling alike.
+
+Past its first letter a lowercase name is letters, digits and
+underscores, so `itemId` and `item_id` are both names; which style a
+corpus uses is its own choice, best made once. A type name has no
+underscore.
 
 **The rule binds the names the corpus declares** — those of a `type`,
 `struct`, `enum`, `variant`, `error`, `term`, and of a component — not the ones it
@@ -2625,6 +2675,7 @@ every contradiction is an error, and appears in the table below.
 | Rule | Section |
 |---|---|
 | `Record` whose key type the reference language rejects, or a `Map` keyed by a compound type — use `Dict` | §4 |
+| `reference lang` names a language tooling has no vocabulary for | §4 |
 | empty dependency list with no `uses: none` (strict mode) | §8.2 |
 | role of a followed `pattern` claimed by no member of the follower (strict mode) | §8 |
 | operation with none of `effects:`, `guarantees purity`, `guarantees read-only`, `guarantees semi-purity` (severity TBD) | §12.3 |

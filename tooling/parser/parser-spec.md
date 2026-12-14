@@ -105,7 +105,7 @@ interface ParseResult {
 }
 
 interface Corpus {
-	referenceLang: string;          // default 'TypeScript' (§4)
+	referenceLang: string;          // default 'TypeScript' (§4); selects the dialect the corpus is read in
 	mainFile?: string;              // §2; absent when no directives
 	components: Component[];
 	types: TypeDecl[];              // type, struct, enum aggregated

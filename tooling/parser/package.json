@@ -1,6 +1,6 @@
 {
 	"name": "@hhhop/parser",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Parser for the hhhop contract specification language: corpus of .hhhop files in, plain component objects plus diagnostics out. Browser-safe core, zero runtime dependencies.",
 	"type": "module",
 	"main": "dist/src/index.mjs",

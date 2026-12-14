@@ -1,0 +1,32 @@
+reference lang Python
+
+struct Page[T]
+	items list[T]
+	total int
+
+struct Memory
+	id str
+	body str
+	replaces str | None
+	tags dict[str, list[str]]
+	createdAt datetime
+
+enum Status str
+	current
+	retired
+
+enum Level int
+	low 1
+	high 2
+
+error NotCurrent
+	memory str
+
+class MemoryStore
+	state memories list[Memory]
+
+	op find(id str) -> Memory | None
+	op retire(id str) -> None on fail NotCurrent
+	op page[T](items list[T], convert Callable[[T], str]) -> Page[str]
+	op count() -> int
+	op each(visit Callable[[], None]) -> None

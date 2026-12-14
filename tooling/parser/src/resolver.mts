@@ -8,15 +8,8 @@ import type {
 	Component, Corpus, Diagnostic, FileParse, Operation, ParamDecl,
 	ParseResult, Section, SectionLine, Span, TypeExpr,
 } from './types.mjs';
-
-/** Type names the reference language and §4 always provide. */
-const BUILTIN_TYPES: ReadonlySet<string> = new Set([
-	'bool', 'integer', 'float', 'string', 'void', 'object', 'never',
-	'any', 'unknown', 'number', 'boolean', 'null', 'undefined',
-	'Array', 'Map', 'Record', 'Set', 'Dict', 'Promise', 'ReadonlyArray',
-	'Readonly', 'Partial', 'Pick', 'Omit', 'Required', 'Date', 'RegExp',
-	'Error', 'Function',
-]);
+import { TYPESCRIPT, dialectOf } from './dialect.mjs';
+import type { Dialect } from './dialect.mjs';
 
 /** Shorthand for an error diagnostic. */
 function err(span: Span, code: string, message: string): Diagnostic {
@@ -26,6 +19,8 @@ function err(span: Span, code: string, message: string): Diagnostic {
 /** Mutable resolution context shared by the walk. */
 interface Ctx {
 	corpus: Corpus;
+	/** The corpus's reference language (§4): the source of its built-in type names. */
+	dialect: Dialect;
 	diagnostics: Diagnostic[];
 	componentNames: Set<string>;
 	typeNames: Set<string>;
@@ -98,7 +93,7 @@ function checkType(ctx: Ctx, type: TypeExpr, span: Span, scope: ReadonlySet<stri
 			if (/^[A-Z]/.test(name)
 				&& !ctx.typeNames.has(name)
 				&& !ctx.componentNames.has(name)
-				&& !BUILTIN_TYPES.has(name)
+				&& !ctx.dialect.builtinTypes.has(name)
 				&& !scope.has(name)) {
 				ctx.diagnostics.push(err(span, 'undeclared-type',
 					`Type '${name}' is not declared anywhere in the corpus (§18).`));
@@ -463,12 +458,21 @@ export function resolve(files: FileParse[]): ParseResult {
 		const main = directiveFiles[0] as FileParse;
 		corpus.mainFile = main.path;
 		corpus.referenceLang = (main.referenceLang as { value: string }).value;
+		if (dialectOf(corpus.referenceLang) === undefined) {
+			diagnostics.push({
+				severity: 'warning',
+				code: 'unknown-reference-lang',
+				message: `No type vocabulary is known for reference lang '${corpus.referenceLang}'; TypeScript's is used (§4).`,
+				span: (main.referenceLang as { span: Span }).span,
+			});
+		}
 	}
 
 	corpus.components = mergeContinued(files, diagnostics);
 
 	const ctx: Ctx = {
 		corpus, diagnostics,
+		dialect: dialectOf(corpus.referenceLang) ?? TYPESCRIPT,
 		componentNames: new Set(corpus.components.map(c => c.name)),
 		typeNames: new Set(corpus.types.map(t => t.name)),
 		errorNames: new Set(corpus.errors.map(e => e.name)),
@@ -547,14 +551,14 @@ function checkRef(ctx: Ctx, name: string, span: Span): void {
 /** Scans a file's model text for SEE.<label> and REF./NT. markers. */
 function scanTextReferences(ctx: Ctx, file: FileParse): void {
 	const visitText = (text: string, span: Span): void => {
-		for (const m of text.matchAll(/\bSEE\.([A-Za-z][A-Za-z0-9]*)/g)) {
+		for (const m of text.matchAll(/\bSEE\.([A-Za-z][A-Za-z0-9_]*)/g)) {
 			const name = m[1] as string;
 			if (!ctx.labelSpans.has(name)) {
 				ctx.diagnostics.push(err(span, 'undefined-see-target',
 					`SEE.${name} references a label that is never defined (§3.5).`));
 			}
 		}
-		for (const m of text.matchAll(/\b(?:REF|NT)\.([A-Za-z][A-Za-z0-9]*)/g)) {
+		for (const m of text.matchAll(/\b(?:REF|NT)\.([A-Za-z][A-Za-z0-9_]*)/g)) {
 			checkRef(ctx, m[1] as string, span);
 		}
 	};

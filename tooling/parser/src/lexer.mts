@@ -7,7 +7,7 @@
 import type { Diagnostic, LexedFile, LogicalLine, Span } from './types.mjs';
 
 /** Regular expression matching a label token `#Name` (§3.5). */
-const LABEL_RE = /#([A-Za-z][A-Za-z0-9]*)/;
+const LABEL_RE = /#([A-Za-z][A-Za-z0-9_]*)/;
 
 /**
  * Computes the indentation depth of a raw line: the number of leading

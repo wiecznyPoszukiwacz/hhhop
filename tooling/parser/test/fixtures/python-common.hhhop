@@ -1,0 +1,30 @@
+struct Page<T>
+	items T[]
+	total integer
+
+struct Memory
+	id string
+	body string
+	replaces string?
+	tags Dict<string, string[]>
+	createdAt instant
+
+enum Status string
+	current
+	retired
+
+enum Level integer
+	low 1
+	high 2
+
+error NotCurrent
+	memory string
+
+class MemoryStore
+	state memories Memory[]
+
+	op find(id string) -> Memory?
+	op retire(id string) -> void on fail NotCurrent
+	op page<T>(items T[], convert fn(T) -> string) -> Page<string>
+	op count() -> integer
+	op each(visit fn() -> void) -> void
